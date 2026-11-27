@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+/*
+  Pet Care — визуальная система «Арка»
+  Хвоя (pine) — доверие и спокойствие, Слоновая кость (ivory) — тепло дома,
+  Глина (clay) — действие, Латунь (brass) — проверка и прозрачность, Шалфей (sage) — забота.
+*/
+@theme {
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+
+  --color-pine-950: #0e1f19;
+  --color-pine-900: #13271f;
+  --color-pine-800: #1a3329;
+  --color-pine: #1f3d33;
+  --color-pine-600: #2e5446;
+  --color-pine-500: #3f6b5b;
+  --color-pine-300: #8fae9f;
+  --color-pine-100: #dfe8e2;
+  --color-pine-50: #eef3ef;
+
+  --color-ivory: #f7f2ea;
+  --color-linen: #ede4d6;
+  --color-linen-300: #e2d5c1;
+  --color-paper: #fbf8f3;
+
+  --color-clay: #c2603a;
+  --color-clay-700: #a24b2a;
+  --color-clay-600: #b25532;
+  --color-clay-400: #d78560;
+  --color-clay-200: #efc7b2;
+  --color-clay-100: #f6e2d6;
+  --color-clay-50: #fbf1ea;
+
+  --color-brass: #b08a4a;
+  --color-brass-700: #8d6c33;
+  --color-brass-300: #d8bf8e;
+  --color-brass-100: #f1e6cf;
+  --color-brass-50: #f8f2e5;
+
+  --color-sage: #9db19a;
+  --color-sage-100: #e4ebe0;
+
+  --color-ink: #1b1b18;
+  --color-ink-700: #3a3a35;
+  --color-ink-500: #6b6a62;
+  --color-ink-400: #8d8b82;
+  --color-ink-300: #b5b2a8;
+
+  --radius-4xl: 2rem;
+  --radius-5xl: 2.75rem;
+
+  --shadow-soft: 0 1px 2px rgb(19 39 31 / 0.04), 0 10px 30px -12px rgb(19 39 31 / 0.14);
+  --shadow-lift: 0 2px 6px rgb(19 39 31 / 0.05), 0 30px 60px -24px rgb(19 39 31 / 0.28);
+  --shadow-clay: 0 14px 32px -12px rgb(194 96 58 / 0.6);
+  --shadow-inset: inset 0 0 0 1px rgb(27 27 24 / 0.07);
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-dash: dash 1.6s linear infinite;
+  --animate-rise: rise 0.9s var(--ease-spring) both;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0) }
+  50% { transform: translateY(-8px) }
+}
+@keyframes dash {
+  to { stroke-dashoffset: -24 }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(18px) }
+  to { opacity: 1; transform: none }
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-ivory text-ink antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  ::selection {
+    background: var(--color-clay-200);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-clay);
+    outline-offset: 3px;
+    border-radius: 10px;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@utility container-x {
+  @apply mx-auto w-full max-w-[1200px] px-4 sm:px-6 lg:px-8;
+}
+@utility font-display {
+  font-family: var(--font-display);
+  font-feature-settings: "lnum", "pnum";
+  letter-spacing: -0.01em;
+}
+@utility eyebrow {
+  @apply text-[11px] font-bold tracking-[0.18em] uppercase;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3.5 text-[15px] font-semibold whitespace-nowrap transition-all duration-300 select-none active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50;
+  transition-timing-function: var(--ease-spring);
+}
+@utility btn-primary {
+  @apply btn bg-clay text-white shadow-clay hover:bg-clay-700 hover:-translate-y-0.5;
+}
+@utility btn-dark {
+  @apply btn bg-pine text-ivory hover:bg-pine-800 hover:-translate-y-0.5;
+}
+@utility btn-ghost {
+  @apply btn bg-transparent text-ink ring-1 ring-ink/15 hover:ring-ink/40 hover:bg-white/60;
+}
+@utility btn-light {
+  @apply btn bg-ivory text-pine hover:bg-white hover:-translate-y-0.5;
+}
+@utility card {
+  @apply rounded-4xl bg-paper shadow-soft ring-1 ring-ink/[0.06];
+}
+@utility chip {
+  @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-semibold;
+}
+@utility field {
+  @apply w-full rounded-2xl border-0 bg-ivory px-4 py-3.5 text-[15px] text-ink ring-1 ring-ink/10 transition placeholder:text-ink-400 focus:bg-white focus:ring-2 focus:ring-clay focus:outline-none;
+}
+@utility label {
+  @apply mb-1.5 block text-[13px] font-semibold text-ink-700;
+}
+@utility arch {
+  border-radius: 999px 999px 1.75rem 1.75rem;
+}
+@utility arch-sm {
+  border-radius: 999px 999px 1rem 1rem;
+}
+@utility hairline {
+  background-image: linear-gradient(to right, rgb(27 27 24 / 0.12), rgb(27 27 24 / 0.12));
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
+  background-position: bottom;
+}
+@utility grain {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.18;
+    mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    border-radius: inherit;
+  }
+}
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+}
