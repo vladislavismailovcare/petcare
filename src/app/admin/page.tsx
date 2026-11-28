@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { audit, requireStaff } from "@/lib/auth";
 import { decrypt, mask } from "@/lib/crypto";
 import { logout } from "@/app/actions";
-import { checkReport, closeComplaint, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
+import { checkReport, closeComplaint, toggleFundUrgent, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
 import { BOOKING_KIND, BOOKING_STATUS, CLINIC_SPECIES, CLINIC_TRUST, SERVICES, clinicLevel } from "@/lib/vets";
 import { eventBySlug, jobBySlug } from "@/lib/events";
 import { CreateUser, ResetPassword } from "./UserTools";
@@ -279,13 +279,22 @@ async function Requests() {
 }
 
 async function Funds() {
-  const list = await db.fundraiser.findMany({ include: { shelter: true, reports: true }, orderBy: { createdAt: "desc" } });
+  const list = await db.fundraiser.findMany({ include: { shelter: true, reports: true }, orderBy: [{ urgent: "desc" }, { createdAt: "desc" }] });
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {list.map((f) => (
-        <div key={f.id} className="card p-6">
-          <p className="text-[12px] font-semibold text-ink-400">{f.shelter.name}</p>
-          <p className="font-bold">{f.title}</p>
+        <div key={f.id} className={clsx("card p-6", f.urgent && "ring-2 ring-clay")}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[12px] font-semibold text-ink-400">{f.shelter.name}</p>
+              <p className="font-bold">{f.title}</p>
+            </div>
+            {f.status === "active" && (
+              <form action={toggleFundUrgent}><input type="hidden" name="id" value={f.id} />
+                <button className={clsx("chip whitespace-nowrap", f.urgent ? "bg-clay text-white" : "bg-paper ring-1 ring-ink/15")}>{f.urgent ? "● Срочно, на главной" : "Сделать срочным"}</button>
+              </form>
+            )}
+          </div>
           <p className="text-[13px] text-ink-500">Собрано {money(f.raised)} из {money(f.goal)}</p>
           <ul className="mt-4 grid gap-2">
             {f.reports.length === 0 && <li className="text-[13px] text-ink-400">Отчёт ещё не загружен</li>}
@@ -453,7 +462,7 @@ async function Street({ reveal, user, kind }: { reveal?: string; user: Awaited<R
   const lostTab = kind === "lost";
   const reports = lostTab ? [] : await db.streetReport.findMany({ orderBy: [{ updatedAt: "desc" }], take: 60 });
   const order = ["new", "confirmed", "inwork", "neutered", "returned", "adopted", "rejected"];
-  reports.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  reports.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || Number(Boolean(b.photo)) - Number(Boolean(a.photo)));
   const posts = lostTab ? await db.lostPost.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { responses: true } } }, take: 60 }) : [];
   const revealed = reveal ? reports.find((r) => r.id === reveal) : null;
   if (revealed) await audit(user, "Открыла контакт отметки", revealed.code);
@@ -472,6 +481,13 @@ async function Street({ reveal, user, kind }: { reveal?: string; user: Awaited<R
                 <p className="text-[12px] text-ink-400"><span className="font-mono font-bold text-ink-700">{r.code}</span> · {CITIES[r.city]}{r.district ? `, ${r.district}` : ""} · {dateTime(r.createdAt)}</p>
                 <p className="mt-1 text-[16px] font-bold text-pine">{STREET_SPECIES[r.species]}{r.count > 1 ? ` × ${r.count}` : ""} · {r.landmark}</p>
                 <p className={clsx("text-[13px]", CONDITION[r.condition]?.urgent ? "font-bold text-clay-700" : "text-ink-700")}>{CONDITION[r.condition]?.label}{r.note ? ` · ${r.note}` : ""}</p>
+                {r.photo && (
+                  <div className="mt-3 flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={r.photo} alt={`Фото к отметке ${r.code}`} className="h-24 w-32 rounded-xl object-cover ring-1 ring-ink/10" />
+                    <p className="text-[12px] text-ink-500">{r.status === "new" ? "Фото от жителя. Сверьте с описанием: после подтверждения его увидят все." : "Фото подтверждено и видно на карте помощи."}</p>
+                  </div>
+                )}
               </div>
               <div className="text-[13px]">
                 {r.contactEnc ? <p>{r.name ?? "Житель"}: {revealed?.id === r.id ? <b>{decrypt(r.contactEnc)}</b> : <>{mask(decrypt(r.contactEnc))} <Link href={`/admin?tab=street&reveal=${r.id}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}</p> : <p className="text-ink-400">Без контакта</p>}

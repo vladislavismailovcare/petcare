@@ -2,6 +2,7 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
+import { Camera } from "lucide-react";
 import { postLost, reportStreet, respondLost } from "@/app/actions";
 import { CITIES } from "@/lib/catalog";
 import { COLORS, CONDITION, DISTRICTS, LOST_SPECIES } from "@/lib/street";
@@ -24,6 +25,66 @@ function CityDistrict({ city, setCity }: { city: string; setCity: (c: string) =>
           {(DISTRICTS[city] ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
       </div>
+    </div>
+  );
+}
+
+/* ——— Фото с места: сжимаем в браузере до ~900 px, чтобы отметка уходила быстро даже с мобильного ——— */
+function shrink(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 900 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      let q = 0.72;
+      let out = c.toDataURL("image/jpeg", q);
+      while (out.length > 420_000 && q > 0.35) out = c.toDataURL("image/jpeg", (q -= 0.1));
+      resolve(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+    img.src = url;
+  });
+}
+
+function PhotoPick() {
+  const [photo, setPhoto] = useState("");
+  const [err, setErr] = useState("");
+  return (
+    <div>
+      <span className="label">Фото с места <span className="font-normal text-ink-400">(по желанию, так волонтёр найдёт быстрее)</span></span>
+      <input type="hidden" name="photo" value={photo} />
+      {photo ? (
+        <div className="flex items-center gap-4 rounded-2xl bg-ivory p-3 ring-1 ring-ink/10">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={photo} alt="Фото к отметке" className="size-24 rounded-xl object-cover" />
+          <div className="text-[13px] text-ink-700">
+            <p className="font-bold text-ink">Фото прикреплено</p>
+            <p>Его увидят все, когда модератор подтвердит отметку.</p>
+            <button type="button" onClick={() => setPhoto("")} className="mt-1 font-bold text-clay underline underline-offset-2">Убрать фото</button>
+          </div>
+        </div>
+      ) : (
+        <label className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-dashed border-ink/15 bg-ivory/60 px-4 py-4 text-[13.5px] text-ink-700 transition hover:border-pine/40">
+          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-pine/10 text-pine"><Camera className="size-5" /></span>
+          <span><b className="text-ink">Сфотографировать или выбрать фото</b><br />Щенки, рана, бирка на ухе: по фото модератор быстрее поймёт, насколько срочно</span>
+          <input
+            type="file" accept="image/*" capture="environment" className="sr-only"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              setErr("");
+              if (!f) return;
+              if (!f.type.startsWith("image/")) return setErr("Нужна фотография");
+              try { setPhoto(await shrink(f)); } catch { setErr("Не получилось открыть фото, попробуйте другое"); }
+            }}
+          />
+        </label>
+      )}
+      {err && <p className="mt-1.5 text-[12.5px] font-semibold text-clay">{err}</p>}
     </div>
   );
 }
@@ -64,6 +125,7 @@ export function StreetForm({ defaultCity = "almaty", dots }: { defaultCity?: str
         <label className="label" htmlFor="s-note">Что ещё важно <span className="font-normal text-ink-400">(по желанию)</span></label>
         <textarea id="s-note" name="note" rows={2} className="field" placeholder="Есть ли бирка на ухе, кто подкармливает, в какое время их видно" maxLength={500} />
       </div>
+      <PhotoPick />
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="s-name">Ваше имя <span className="font-normal text-ink-400">(по желанию)</span></label>

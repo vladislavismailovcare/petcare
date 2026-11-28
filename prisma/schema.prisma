@@ -178,6 +178,8 @@ model Fundraiser {
   breakdown String // JSON: [{label, amount}] — смета
   deadline  DateTime?
   status    String       @default("active") // moderation | active | done | reported
+  urgent    Boolean      @default(false) // срочный сбор: показывается первым и на главной
+  photo     String? // фото с места (data:image/jpeg;base64), если сбор открыт по отметке на карте
   createdAt DateTime     @default(now())
   donations Donation[]
   reports   FundReport[]
@@ -426,6 +428,7 @@ model StreetReport {
   vaccinated Boolean   @default(false)
   neutered   Boolean   @default(false)
   reply      String? // комментарий модератора или волонтёра
+  photo      String? // фото с места (data:image/jpeg;base64), публично только после проверки модератором
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 

@@ -125,6 +125,13 @@ async function lookup(code: string) {
         <p className="eyebrow text-clay">Отметка на улице · ОСВВ</p>
         <Link href={`/street?city=${r.city}`} className="font-display mt-2 block text-[36px] leading-tight font-semibold text-pine hover:text-clay">{STREET_SPECIES[r.species]}{r.count > 1 ? ` × ${r.count}` : ""} · {r.landmark}</Link>
         <p className="mt-2 text-[14px] text-ink-500">{CONDITION[r.condition]?.label} · отмечено {dateTime(r.createdAt)}</p>
+        {r.photo && (
+          <div className="mt-4 flex items-center gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={r.photo} alt="Ваше фото с места" className="h-28 w-40 rounded-2xl object-cover ring-1 ring-ink/10" />
+            <p className="text-[13px] text-ink-500">{r.status === "new" ? "Фото ждёт проверки модератором." : "Модератор подтвердил фото, его видят волонтёры на карте помощи."}</p>
+          </div>
+        )}
         <div className="mt-6"><Steps steps={OSVV_STEPS} current={st.step} failed={st.step < 0 ? `${st.label}. ${r.reply ?? st.hint}` : undefined} /></div>
         <p className="mt-5 rounded-2xl bg-ivory p-4 text-[14px] text-ink-700"><b>Сейчас:</b> {st.hint}{r.tag && <><br /><b>Бирка:</b> {r.tag}</>}{r.reply && st.step >= 0 && <><br /><b>Комментарий:</b> {r.reply}</>}</p>
       </div>

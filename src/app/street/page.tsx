@@ -18,6 +18,8 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 const DONE = ["neutered", "returned", "adopted"];
+// фото с места видно всем только после проверки модератором
+const showPhoto = (r: { photo: string | null; status: string }) => Boolean(r.photo) && r.status !== "new";
 
 export default async function StreetPage({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
@@ -96,8 +98,19 @@ export default async function StreetPage({ searchParams }: { searchParams: Promi
             {urgent.length > 0 && (
               <div className="rounded-3xl bg-clay-50 p-5 ring-1 ring-clay-200">
                 <p className="flex items-center gap-2 text-[13px] font-bold text-clay-700"><AlertTriangle className="size-4" /> Срочно: {urgent.length} {plural(urgent.length, "отметка", "отметки", "отметок")}</p>
-                <ul className="mt-3 grid gap-2 text-[13px] text-clay-700">
-                  {urgent.slice(0, 4).map((r) => <li key={r.id}>· {CONDITION[r.condition].label}: {r.landmark} <span className="opacity-60">· {since(r.createdAt)}</span></li>)}
+                <ul className="mt-3 grid gap-2.5 text-[13px] text-clay-700">
+                  {[...urgent].sort((a, b) => Number(showPhoto(b)) - Number(showPhoto(a))).slice(0, 4).map((r) => (
+                    <li key={r.id} className="flex items-center gap-3">
+                      {showPhoto(r) ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={r.photo!} alt={`Фото с места: ${r.landmark}`} className="size-14 shrink-0 rounded-xl object-cover ring-2 ring-white" />
+                      ) : null}
+                      <span>
+                        {!showPhoto(r) && "· "}<b>{CONDITION[r.condition].label}{r.count > 1 ? ` × ${r.count}` : ""}</b>: {r.landmark} <span className="opacity-60">· {since(r.createdAt)}</span>
+                        {showPhoto(r) && <span className="mt-0.5 flex items-center gap-1 text-[11.5px] font-bold text-pine"><ShieldCheck className="size-3.5" /> фото подтверждено модератором</span>}
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               </div>
             )}
@@ -106,7 +119,11 @@ export default async function StreetPage({ searchParams }: { searchParams: Promi
               <ul className="mt-3 grid gap-2.5">
                 {waiting.slice(0, 5).map((r) => (
                   <li key={r.id} className="flex items-start justify-between gap-3 text-[13.5px]">
-                    <span><b className="text-ink">{STREET_SPECIES[r.species]}{r.count > 1 ? ` × ${r.count}` : ""}</b> <span className="text-ink-500">· {r.district ? `${r.district}, ` : ""}{r.landmark}</span></span>
+                    {showPhoto(r) && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={r.photo!} alt={`Фото с места: ${r.landmark}`} className="size-11 shrink-0 rounded-lg object-cover" />
+                    )}
+                    <span className="flex-1"><b className="text-ink">{STREET_SPECIES[r.species]}{r.count > 1 ? ` × ${r.count}` : ""}</b> <span className="text-ink-500">· {r.district ? `${r.district}, ` : ""}{r.landmark}</span></span>
                     <span className="chip shrink-0 text-[11px]" style={{ background: `${STREET_STATUS[r.status].color}22`, color: STREET_STATUS[r.status].color }}>{STREET_STATUS[r.status].label}</span>
                   </li>
                 ))}
@@ -149,6 +166,7 @@ export default async function StreetPage({ searchParams }: { searchParams: Promi
           <ul className="mt-6 grid gap-3 text-[14.5px] text-ink-700">
             <li>· Регистрация не нужна. Номер ST-… покажет, что стало с животным.</li>
             <li>· Если животное ранено или с детёнышами, выберите это в состоянии: отметку передадут волонтёрам сегодня.</li>
+            <li>· Приложите фото: модератор сверит его и подтвердит отметку, после этого фото увидят волонтёры.</li>
             <li>· Агрессивная собака: держитесь на расстоянии и не кормите её. Укусили — сразу в травмпункт за прививкой.</li>
             <li>· Видите бирку на ухе? Животное уже стерилизовано и привито, отмечать не нужно.</li>
           </ul>

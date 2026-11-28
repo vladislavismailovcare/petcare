@@ -349,6 +349,7 @@ const StreetSchema = z.object({
   note: z.string().trim().max(500).optional(),
   name: z.string().trim().max(60).optional(),
   contact: z.string().trim().max(60).optional(),
+  photo: z.string().max(450_000, "Фото слишком большое, выберите другое").regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "Не удалось прочитать фото").optional().or(z.literal("")),
   consent,
 });
 export async function reportStreet(_: FormState, fd: FormData): Promise<FormState> {
@@ -361,7 +362,7 @@ export async function reportStreet(_: FormState, fd: FormData): Promise<FormStat
   const me = await currentUser();
   const { contact: c, consent: _c, ...data } = r.data;
   await db.streetReport.create({
-    data: { ...data, code, userId: me?.id ?? null, district: data.district || null, note: data.note || null, name: data.name || null, contactEnc: c && c.length >= 5 ? encrypt(c) : null },
+    data: { ...data, code, userId: me?.id ?? null, district: data.district || null, note: data.note || null, name: data.name || null, photo: data.photo || null, contactEnc: c && c.length >= 5 ? encrypt(c) : null },
   });
   const urgent = ["injured", "puppies", "aggressive"].includes(r.data.condition);
   return { ok: true, code, message: urgent ? "Отметка срочная: модератор передаст её волонтёрам сегодня." : "Модератор проверит отметку в течение суток, после этого животное попадёт в список на стерилизацию." };

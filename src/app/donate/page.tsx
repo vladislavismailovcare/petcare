@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Building2, FileCheck2, Receipt, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
-import { FundCard } from "@/components/cards";
+import { FundCard, UrgentFund } from "@/components/cards";
 import { FilterGroup, PageHero, type Params } from "@/components/FilterBar";
 import { SectionHead } from "@/components/ui";
 import { money } from "@/lib/format";
@@ -12,7 +12,9 @@ export const dynamic = "force-dynamic";
 export default async function DonatePage({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
   const status = p.status === "reported" ? { in: ["reported"] } : { in: ["active", "done"] };
-  const funds = await db.fundraiser.findMany({ where: { status, shelter: { status: "published" } }, include: { shelter: true, pet: true }, orderBy: { createdAt: "desc" } });
+  const funds = await db.fundraiser.findMany({ where: { status, shelter: { status: "published" } }, include: { shelter: true, pet: true }, orderBy: [{ urgent: "desc" }, { createdAt: "desc" }] });
+  const urgent = funds.filter((f) => f.urgent && f.status === "active");
+  const rest = funds.filter((f) => !urgent.includes(f));
   const [sum, reported] = await Promise.all([
     db.fundraiser.aggregate({ _sum: { raised: true } }),
     db.fundReport.aggregate({ _sum: { amount: true }, where: { checked: true } }),
@@ -34,7 +36,8 @@ export default async function DonatePage({ searchParams }: { searchParams: Promi
       />
       <section className="container-x">
         <div className="mb-8"><FilterGroup label="Сборы" name="status" options={[["reported", "Завершённые с отчётом"]]} params={p} base="/donate" /></div>
-        <div className="grid gap-5 lg:grid-cols-2">{funds.map((f) => <FundCard key={f.id} f={f} shelter={f.shelter} pet={f.pet} />)}</div>
+        {urgent.length > 0 && <div className="mb-6 grid gap-5">{urgent.map((f) => <UrgentFund key={f.id} f={f} shelter={f.shelter} />)}</div>}
+        <div className="grid gap-5 lg:grid-cols-2">{rest.map((f) => <FundCard key={f.id} f={f} shelter={f.shelter} pet={f.pet} />)}</div>
       </section>
       <section className="container-x mt-24">
         <SectionHead eyebrow="Правила прозрачности" title="Почему этим сборам можно верить" />

@@ -33,8 +33,12 @@ export default async function FundPage({ params }: { params: Promise<{ slug: str
       <div className="mt-6 grid gap-10 lg:grid-cols-[1fr_420px]">
         <div>
           <div className="grid gap-8 md:grid-cols-[220px_1fr] md:items-end">
-            {f.pet ? <PetArt pet={f.pet} /> : <div className="arch grid aspect-[5/6] place-items-center bg-linen font-display text-[64px] font-semibold text-pine">{pct(f.raised, f.goal)}%</div>}
+            {f.photo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={f.photo} alt={`Фото с места: ${f.title}`} className="arch aspect-[5/6] w-full object-cover" />
+            ) : f.pet ? <PetArt pet={f.pet} /> : <div className="arch grid aspect-[5/6] place-items-center bg-linen font-display text-[64px] font-semibold text-pine">{pct(f.raised, f.goal)}%</div>}
             <div>
+              {active && f.urgent && <Chip tone="clay" className="mr-2 !bg-clay !text-white">Срочный сбор</Chip>}
               {active ? <Chip tone="clay">Идёт сбор{dl !== null && dl >= 0 && ` · ещё ${dl} ${plural(dl, "день", "дня", "дней")}`}</Chip> : f.status === "reported" ? <Chip tone="pine"><CheckCircle2 className="size-3.5" /> Цель достигнута, отчёт опубликован</Chip> : <Chip tone="brass">Цель достигнута, ждём отчёт</Chip>}
               <h1 className="font-display mt-4 text-[48px] leading-[0.98] font-semibold text-pine sm:text-[60px]">{f.title}</h1>
               <Link href={`/shelters/${f.shelter.slug}`} className="mt-3 inline-flex items-center gap-3 text-[14.5px] text-ink-700 hover:text-pine">{f.shelter.name}, {CITIES[f.shelter.city]} <TrustDots flags={f.shelter} /></Link>

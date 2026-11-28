@@ -9,6 +9,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // фото к отметке на карте сжимается в браузере до ~400 КБ; запас на остальные поля формы
+  experimental: { serverActions: { bodySizeLimit: "2mb" } },
   webpack(config, { dev }) {
     // the SQLite file changes on every form; without this the dev server reloads mid-request
     if (dev) config.watchOptions = { ...config.watchOptions, ignored: /[\\/](node_modules|\.git|\.next)[\\/]|\.db(-journal|-wal|-shm)?$/ };

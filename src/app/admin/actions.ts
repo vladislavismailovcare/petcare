@@ -52,6 +52,15 @@ export async function checkReport(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** Срочный сбор поднимается на главную и первым в «Сборах». Решает модератор, а не приют. */
+export async function toggleFundUrgent(fd: FormData) {
+  const u = await requireStaff();
+  const f = await db.fundraiser.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  await db.fundraiser.update({ where: { id: f.id }, data: { urgent: !f.urgent } });
+  await audit(u, f.urgent ? "Сняла метку «Срочно» со сбора" : "Отметила сбор как срочный", f.title);
+  revalidatePath("/", "layout");
+}
+
 export async function closeComplaint(fd: FormData) {
   const u = await requireStaff();
   const c = await db.complaint.update({ where: { id: s(fd, "id") }, data: { status: "checked" } });

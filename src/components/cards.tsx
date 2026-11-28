@@ -1,6 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { ArrowUpRight, Clock, MapPin, Users } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpRight, Clock, MapPin, Users } from "lucide-react";
 import type { Fundraiser, HelpRequest, Opportunity, Pet, Shelter } from "@prisma/client";
 import { PetPortrait, parseCoat } from "./PetPortrait";
 import { Chip, Icon, Progress, TrustDots } from "./ui";
@@ -130,6 +130,43 @@ export function FundCard({ f, shelter, pet }: { f: Fundraiser; shelter: Pick<She
           </div>
           <Progress value={f.raised} goal={f.goal} tone={closed ? "pine" : "clay"} />
         </div>
+      </div>
+    </Link>
+  );
+}
+
+/** Срочный сбор: показывается первым на главной и в «Сборах», чтобы его увидели сразу */
+export function UrgentFund({ f, shelter, compact }: { f: Fundraiser; shelter: Pick<Shelter, "name" | "city">; compact?: boolean }) {
+  const p = pct(f.raised, f.goal);
+  const dl = daysLeft(f.deadline);
+  return (
+    <Link href={`/donate/${f.slug}`} className="group relative grid overflow-hidden rounded-4xl bg-[#2b1a14] text-ivory shadow-lift ring-1 ring-clay/40 transition duration-500 hover:-translate-y-1 md:grid-cols-[1.1fr_1fr]">
+      <div className="relative min-h-[220px] md:order-2">
+        {f.photo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={f.photo} alt={`Фото с места: ${f.title}`} className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-[1.03]" />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-clay to-[#7a2f18]" />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#2b1a14] via-[#2b1a14]/20 to-transparent max-md:bg-gradient-to-t" />
+        <span className="absolute top-4 right-4 chip bg-[#2b1a14]/80 text-ivory backdrop-blur">Фото проверено модератором</span>
+      </div>
+      <div className={compact ? "relative p-6 sm:p-7" : "relative p-7 sm:p-10"}>
+        <p className="flex items-center gap-2">
+          <span className="relative flex size-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-clay opacity-75" /><span className="relative inline-flex size-2.5 rounded-full bg-clay" /></span>
+          <span className="text-[12px] font-extrabold tracking-[0.2em] text-clay-200 uppercase">Срочный сбор</span>
+          {dl !== null && dl >= 0 && <span className="chip bg-clay text-[11px] text-white"><AlertTriangle className="size-3.5" /> ещё {dl} {plural(dl, "день", "дня", "дней")}</span>}
+        </p>
+        <h3 className={`font-display mt-3 leading-[0.95] font-semibold ${compact ? "text-[38px]" : "text-[44px] sm:text-[56px]"}`}>{f.title}</h3>
+        <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-ivory/75">{f.purpose}. {shelter.name}, {CITIES[shelter.city]}.</p>
+        <div className="mt-6 max-w-md">
+          <div className="mb-2 flex items-baseline justify-between gap-3">
+            <span className="text-[20px] font-bold">{money(f.raised)}</span>
+            <span className="text-[12.5px] text-ivory/60">из {money(f.goal)} · {num(f.donors)} {plural(f.donors, "человек", "человека", "человек")}</span>
+          </div>
+          <div className="h-2.5 rounded-full bg-ivory/10"><div className="h-2.5 rounded-full bg-clay" style={{ width: `${Math.min(100, p)}%` }} /></div>
+        </div>
+        <span className="btn-primary mt-7 inline-flex">Помочь сейчас <ArrowRight className="size-4" /></span>
       </div>
     </Link>
   );

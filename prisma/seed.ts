@@ -6,6 +6,7 @@
 import { PrismaClient } from "@prisma/client";
 import { createCipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 
 // .env для запуска через tsx без Next
 if (existsSync(".env")) {
@@ -131,6 +132,7 @@ async function main() {
     await ensureClinics();
     await ensureStreet();
     await ensureDemoMember();
+    await ensureUrgent();
     return;
   }
   // очищаем в порядке зависимостей
@@ -281,6 +283,7 @@ async function main() {
   await ensureClinics();
   await ensureStreet();
   await ensureDemoMember();
+  await ensureUrgent();
   console.log(`✓ ${SHELTERS.length} приютов, ${PETS.length} животных, ${REQ.length} запросов, ${FUND.length} сборов, ${OPP.length} волонтёрских задач`);
 }
 
@@ -364,6 +367,48 @@ async function ensureDemoMember() {
     ],
   });
   console.log("✓ Демо-участник member@petcare.kz");
+}
+
+/**
+ * Срочный сбор «Щенки на морозе» и отметки на карте с фото. Добавляются и в уже заполненную базу
+ * (онлайн-версия получает их при следующем деплое), повторный запуск ничего не дублирует.
+ */
+const photo = (file: string) => {
+  const f = join(process.cwd(), "prisma", "demo-photos", file);
+  return existsSync(f) ? `data:image/jpeg;base64,${readFileSync(f).toString("base64")}` : null;
+};
+async function ensureUrgent() {
+  const shelter = await db.shelter.findUnique({ where: { slug: "teplyi-nos" } });
+  if (!shelter) return;
+  const pups = photo("puppies.jpg");
+  // 1. отметка жительницы: пятеро щенков под теплотрассой, фото подтверждено модератором
+  const member = await db.user.findUnique({ where: { email: "member@petcare.kz" } });
+  const marks = [
+    { code: "ST-DEMO-PUP", city: "almaty", district: "Алмалинский", landmark: "двор на Толе би, 98 — под трубой теплотрассы", x: 34, y: 38, species: "dog", count: 5, condition: "puppies", status: "inwork",
+      note: "Пятеро щенков около 6 недель, мамы рядом нет. Ночью до −18, греются у трубы.", reply: "Фото подтверждено. «Тёплый нос» забирает щенков, открыт срочный сбор «Щенки на морозе».", photo: pups, userId: member?.id ?? null, name: "Дана", days: 1 },
+    { code: "ST-DEMO-INJ", city: "almaty", district: "Ауэзовский", landmark: "остановка на Абая у рынка", x: 46, y: 64, species: "dog", count: 1, condition: "injured", status: "new",
+      note: "Хромает на заднюю лапу, к людям подходит.", reply: null, photo: photo("injured.jpg"), userId: null, name: null, days: 0 },
+  ];
+  for (const m of marks) {
+    const { days, ...data } = m;
+    if (await db.streetReport.findUnique({ where: { code: m.code } })) continue;
+    await db.streetReport.create({ data: { ...data, contactEnc: enc("+7 700 000 00 00"), createdAt: new Date(Date.now() - days * 86_400_000 - 3 * 3_600_000) } });
+  }
+  // 2. срочный сбор, открыт по этой отметке
+  if (!(await db.fundraiser.findUnique({ where: { slug: "puppies-frost" } }))) {
+    const plan = [["Утеплённый вольер и подстилки", 90000], ["Прививки 5 щенков × 2 дозы", 70000], ["Корм для щенков на 2 месяца", 60000], ["Осмотр врача и обработка от паразитов", 40000]] as const;
+    const fr = await db.fundraiser.create({
+      data: {
+        slug: "puppies-frost", shelterId: shelter.id, title: "Щенки на морозе", purpose: "Тепло, прививки и корм для 5 щенков из-под теплотрассы", urgent: true, photo: pups,
+        story: "Вчера жительница отметила на карте помощи пятерых щенков под трубой теплотрассы на Толе би и приложила фото. Модератор подтвердил отметку, ночью обещают до −18. Мы забираем щенков в приют: нужен утеплённый вольер, прививки и корм, пока им не найдутся семьи. Смета проверена модератором, отчёт с чеками будет здесь же.",
+        goal: 260000, raised: 87500, donors: 34, breakdown: J(plan.map(([label, amount]) => ({ label, amount }))), deadline: inDays(5), status: "active", createdAt: daysAgo(1),
+      },
+    });
+    const gifts: [number, string | null, string | null][] = [[5000, "Дана", "Держитесь, малыши!"], [10000, "Асель", null], [2000, null, null], [15000, "Команда Aureon", "Тепла вам"], [3000, "Тимур", null], [1000, null, null]];
+    for (const [i, [amount, name, message]] of gifts.entries())
+      await db.donation.create({ data: { code: `DN-FROST-${i}`, fundraiserId: fr.id, userId: i === 0 ? member?.id ?? null : null, amount, name, message, createdAt: new Date(Date.now() - (i + 1) * 3 * 3_600_000) } });
+  }
+  console.log("✓ Срочный сбор «Щенки на морозе» и отметки с фото");
 }
 
 function translit(s: string) {

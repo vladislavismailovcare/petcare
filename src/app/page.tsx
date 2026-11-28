@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Building2, CalendarHeart, HandHeart, Home as HomeIcon, QrCode, Scale, ShieldCheck, Sparkles, Receipt, Lock, BookCheck, Stethoscope, PawPrint, Briefcase } from "lucide-react";
 import { db } from "@/lib/db";
-import { PetArt, PetCard, RequestCard, FundCard } from "@/components/cards";
+import { PetArt, PetCard, RequestCard, FundCard, UrgentFund } from "@/components/cards";
 import { Chip, SectionHead, TrustSeal, Progress } from "@/components/ui";
 import { GUIDES, GUIDE_CATEGORIES } from "@/lib/guides";
 import { CAMPAIGNS } from "@/lib/community";
@@ -27,10 +27,10 @@ const INTENTS = [
 export default async function Home() {
   const lang = await getLang();
   const L = (x: string) => t(lang, x);
-  const [pets, requests, funds, shelterCount, petCount, doneCount, raised, hero, naida, clinics] = await Promise.all([
+  const [pets, requests, funds, shelterCount, petCount, doneCount, raised, hero, naida, clinics, urgentFund] = await Promise.all([
     db.pet.findMany({ where: { status: "available", shelter: { status: "published" } }, orderBy: { arrivedAt: "asc" }, take: 4, include: { shelter: true } }),
     db.helpRequest.findMany({ where: { status: { in: ["open", "progress"] }, shelter: { status: "published" } }, orderBy: [{ urgency: "desc" }, { createdAt: "desc" }], take: 3, include: { shelter: true } }),
-    db.fundraiser.findMany({ where: { status: "active" }, orderBy: { raised: "desc" }, take: 2, include: { shelter: true, pet: true } }),
+    db.fundraiser.findMany({ where: { status: "active", urgent: false }, orderBy: { raised: "desc" }, take: 2, include: { shelter: true, pet: true } }),
     db.shelter.count({ where: { status: "published" } }),
     db.pet.count({ where: { status: { not: "adopted" } } }),
     db.helpRequest.count({ where: { status: "done" } }),
@@ -38,6 +38,7 @@ export default async function Home() {
     db.pet.findMany({ where: { name: { in: ["Бублик", "Маркиз", "Луна"] } } }),
     db.fundraiser.findFirst({ where: { slug: "operation-nayda" } }),
     db.clinic.findMany({ where: { status: "published" }, select: { hours: true, allDay: true } }),
+    db.fundraiser.findFirst({ where: { urgent: true, status: "active", shelter: { status: "published" } }, orderBy: { createdAt: "desc" }, include: { shelter: true } }),
   ]);
   const h = (n: string) => hero.find((p) => p.name === n);
   const campaign = CAMPAIGNS[0];
@@ -50,6 +51,18 @@ export default async function Home() {
 
   return (
     <>
+      {/* ——— СРОЧНО: строка над первым экраном, видна сразу ——— */}
+      {urgentFund && (
+        <Link href={`/donate/${urgentFund.slug}`} className="group block bg-[#2b1a14] text-ivory">
+          <div className="container-x flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-[13.5px]">
+            <span className="flex items-center gap-2 font-extrabold tracking-[0.18em] text-clay-200 uppercase"><span className="relative flex size-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-clay opacity-75" /><span className="relative inline-flex size-2 rounded-full bg-clay" /></span>{L("Срочно")}</span>
+            <b className="font-semibold">{urgentFund.title}</b>
+            <span className="text-ivory/65">{pct(urgentFund.raised, urgentFund.goal)}% {L("из")} {money(urgentFund.goal)} · {urgentFund.shelter.name}</span>
+            <span className="ml-auto inline-flex items-center gap-1 font-bold text-clay-200 group-hover:text-white">{L("Помочь сейчас")} <ArrowRight className="size-4" /></span>
+          </div>
+        </Link>
+      )}
+
       {/* ——— HERO ——— */}
       <section className="relative overflow-hidden">
         <div className="container-x grid items-center gap-12 pt-10 pb-16 lg:grid-cols-[1.05fr_1fr] lg:pt-16 lg:pb-24">
@@ -124,6 +137,13 @@ export default async function Home() {
           </div>
         </div>
       </section>
+
+      {/* ——— СРОЧНО: виден сразу после первого экрана ——— */}
+      {urgentFund && (
+        <section className="container-x -mt-4 pb-4 sm:-mt-8">
+          <UrgentFund f={urgentFund} shelter={urgentFund.shelter} />
+        </section>
+      )}
 
       {/* ——— С ЧЕГО НАЧАТЬ: шесть сценариев ——— */}
       <section className="container-x py-16 sm:py-20">

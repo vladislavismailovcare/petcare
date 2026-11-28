@@ -3,7 +3,7 @@ import Link from "next/link";
 import { BOOKING_KIND, BOOKING_STATUS, SERVICES } from "@/lib/vets";
 import { eventBySlug, jobBySlug } from "@/lib/events";
 import { redirect } from "next/navigation";
-import { ArrowUpRight, HandHeart, Heart, LogOut, MonitorSmartphone, PawPrint, Receipt, ShieldCheck, Users, Stethoscope, CalendarDays, Briefcase } from "lucide-react";
+import { ArrowUpRight, HandHeart, Heart, LogOut, MonitorSmartphone, PawPrint, Receipt, ShieldCheck, Users, Stethoscope, CalendarDays, Briefcase, MapPin, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { logout } from "@/app/actions";
@@ -15,6 +15,8 @@ import { Chip, Empty } from "@/components/ui";
 import { APPLICATION_STATUS, CITIES, PET_STATUS, REQUEST_STATUS } from "@/lib/catalog";
 import { dateTime, money, num, plural, since } from "@/lib/format";
 import { homeFor } from "@/lib/roles";
+import { kindness, LEVELS } from "@/lib/kindness";
+import { CONDITION, STREET_SPECIES, STREET_STATUS } from "@/lib/street";
 
 export const metadata: Metadata = { title: "Личный кабинет" };
 export const dynamic = "force-dynamic";
@@ -26,7 +28,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const u = await requireUser("/me");
   if (u.role !== "member") redirect(homeFor(u.role));
   const { welcome } = await searchParams;
-  const [user, apps, pledges, donations, signups, favs, sessions, events, bookings] = await Promise.all([
+  const [user, apps, pledges, donations, signups, favs, sessions, events, bookings, street, lost] = await Promise.all([
     db.user.findUniqueOrThrow({ where: { id: u.id } }),
     db.application.findMany({ where: { userId: u.id }, include: { pet: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
     db.pledge.findMany({ where: { userId: u.id }, include: { request: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
@@ -36,10 +38,13 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
     db.session.findMany({ where: { userId: u.id, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" } }),
     db.auditLog.findMany({ where: { userId: u.id, kind: { in: ["auth", "security", "account"] } }, orderBy: { createdAt: "desc" }, take: 8 }),
     db.booking.findMany({ where: { userId: u.id }, orderBy: { createdAt: "desc" } }),
+    db.streetReport.findMany({ where: { userId: u.id }, orderBy: { createdAt: "desc" } }),
+    db.lostPost.findMany({ where: { userId: u.id }, select: { kind: true } }),
   ]);
   const clinicNames = Object.fromEntries((await db.clinic.findMany({ where: { slug: { in: bookings.filter((b) => b.kind === "vet").map((b) => b.target) } }, select: { slug: true, name: true } })).map((c) => [c.slug, c.name]));
   const donated = donations.reduce((a, d) => a + d.amount, 0);
-  const actions = apps.length + pledges.length + donations.length + signups.length + bookings.length;
+  const actions = apps.length + pledges.length + donations.length + signups.length + bookings.length + street.length;
+  const k = kindness({ apps, pledges, donations, signups, street, lost, bookings });
 
   return (
     <div className="container-x pt-10 pb-6">
@@ -64,7 +69,40 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         <form action={logout}><button className="btn-ghost !py-2.5"><LogOut className="size-4" /> Выйти</button></form>
       </div>
 
-      <dl className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {/* ——— Уровень помощи и доброты ——— */}
+      <section id="kindness" className="mt-8 grid gap-4 overflow-hidden rounded-4xl bg-pine p-6 text-ivory sm:p-8 lg:grid-cols-[1.1fr_1fr]">
+        <div>
+          <p className="eyebrow flex items-center gap-2 text-brass-300"><Sparkles className="size-4" /> Уровень помощи и доброты</p>
+          <div className="mt-4 flex items-end gap-4">
+            <span className="font-display text-[88px] leading-[0.8] font-semibold text-brass-300">{k.index + 1}</span>
+            <div>
+              <p className="font-display text-[38px] leading-none font-semibold">{k.level.name}</p>
+              <p className="mt-1.5 text-[13.5px] text-ivory/70">{num(k.points)} {plural(k.points, "балл", "балла", "баллов")} доброты · {k.level.text}</p>
+            </div>
+          </div>
+          <div className="mt-6">
+            <div className="h-3 rounded-full bg-ivory/10"><div className="h-3 rounded-full bg-brass-300" style={{ width: `${Math.max(4, k.progress)}%` }} /></div>
+            <p className="mt-2 text-[12.5px] text-ivory/70">{k.next ? <>До уровня «{k.next.name}»: {num(k.toNext)} {plural(k.toNext, "балл", "балла", "баллов")}</> : "Максимальный уровень"}</p>
+          </div>
+          <ol className="mt-6 flex flex-wrap gap-1.5">
+            {LEVELS.map((l, i) => (
+              <li key={l.name} className={i <= k.index ? "chip bg-brass-300 text-pine" : "chip bg-ivory/10 text-ivory/50"}>{i + 1}. {l.name}</li>
+            ))}
+          </ol>
+        </div>
+        <div className="rounded-3xl bg-ivory/[0.06] p-5 ring-1 ring-ivory/10">
+          <p className="text-[13px] font-bold text-ivory">Из чего сложился уровень</p>
+          <ul className="mt-3 grid gap-2 text-[13.5px]">
+            {k.parts.map((p) => (
+              <li key={p.label} className="flex items-center justify-between gap-3 border-b border-ivory/10 pb-2 last:border-0"><span className="text-ivory/80">{p.label}</span><b className="text-brass-300">+{p.pts}</b></li>
+            ))}
+            {!k.parts.length && <li className="text-ivory/60">Пока нет дел. Закройте первую нужду приюта или отметьте животное на карте помощи.</li>}
+          </ul>
+          <p className="mt-4 text-[12px] leading-relaxed text-ivory/55">Считаются только подтверждённые дела: приют отметил, что получил помощь, модератор проверил отметку на карте. Уровень видите вы и приюты, которым вы помогаете.</p>
+        </div>
+      </section>
+
+      <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
         {[
           [num(actions), plural(actions, "дело на платформе", "дела на платформе", "дел на платформе"), HandHeart],
           [money(donated), "пожертвовано напрямую приютам", Receipt],
@@ -122,6 +160,21 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
                 <Chip tone={s.status === "confirmed" || s.status === "done" ? "pine" : "brass"}>{SIGNUP_STATUS[s.status]}</Chip>
               </Row>
             ))}
+            {street.map((r) => {
+              const st = STREET_STATUS[r.status] ?? STREET_STATUS.new;
+              return (
+                <Row key={r.id} icon={<MapPin className="size-4" />} kind="Отметка на карте помощи" code={r.code} title={`${STREET_SPECIES[r.species]}${r.count > 1 ? ` × ${r.count}` : ""} · ${r.landmark}`} href={`/street?city=${r.city}`} meta={`${CONDITION[r.condition]?.label ?? ""} · ${dateTime(r.createdAt)}`}>
+                  <div className="flex items-center gap-3">
+                    {r.photo && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={r.photo} alt="Фото с места" className="h-12 w-16 rounded-lg object-cover" />
+                    )}
+                    <span className="chip text-[11px]" style={{ background: `${st.color}22`, color: st.color }}>{st.label}</span>
+                  </div>
+                  {r.reply && <p className="mt-2 text-[13px] text-ink-700"><b>Модератор:</b> {r.reply}</p>}
+                </Row>
+              );
+            })}
             {bookings.map((b) => {
               const st = BOOKING_STATUS[b.status] ?? BOOKING_STATUS.new;
               const ev = b.kind === "event" ? eventBySlug(b.target) : undefined;
