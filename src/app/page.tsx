@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Building2, CalendarHeart, HandHeart, Home as HomeIcon, QrCode, Scale, ShieldCheck, Sparkles, Receipt, Lock, BookCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Building2, CalendarHeart, HandHeart, Home as HomeIcon, QrCode, Scale, ShieldCheck, Sparkles, Receipt, Lock, BookCheck, Stethoscope, PawPrint, Briefcase } from "lucide-react";
 import { db } from "@/lib/db";
 import { PetArt, PetCard, RequestCard, FundCard } from "@/components/cards";
 import { Chip, SectionHead, TrustSeal, Progress } from "@/components/ui";
@@ -8,6 +8,8 @@ import { CAMPAIGNS } from "@/lib/community";
 import { money, num, pct, petNo } from "@/lib/format";
 import { TRUST_LEVELS } from "@/lib/catalog";
 import { Reveal } from "@/components/Reveal";
+import { openState, parseJSON, type Hours } from "@/lib/vets";
+import { EVENTS } from "@/lib/events";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +23,7 @@ const INTENTS = [
 ];
 
 export default async function Home() {
-  const [pets, requests, funds, shelterCount, petCount, doneCount, raised, hero] = await Promise.all([
+  const [pets, requests, funds, shelterCount, petCount, doneCount, raised, hero, naida, clinics] = await Promise.all([
     db.pet.findMany({ where: { status: "available", shelter: { status: "published" } }, orderBy: { arrivedAt: "asc" }, take: 4, include: { shelter: true } }),
     db.helpRequest.findMany({ where: { status: { in: ["open", "progress"] }, shelter: { status: "published" } }, orderBy: [{ urgency: "desc" }, { createdAt: "desc" }], take: 3, include: { shelter: true } }),
     db.fundraiser.findMany({ where: { status: "active" }, orderBy: { raised: "desc" }, take: 2, include: { shelter: true, pet: true } }),
@@ -30,10 +32,13 @@ export default async function Home() {
     db.helpRequest.count({ where: { status: "done" } }),
     db.fundraiser.aggregate({ _sum: { raised: true } }),
     db.pet.findMany({ where: { name: { in: ["Бублик", "Маркиз", "Луна"] } } }),
+    db.fundraiser.findFirst({ where: { slug: "operation-nayda" } }),
+    db.clinic.findMany({ where: { status: "published" }, select: { hours: true, allDay: true } }),
   ]);
-  const naida = await db.fundraiser.findFirst({ where: { slug: "operation-nayda" } });
   const h = (n: string) => hero.find((p) => p.name === n);
   const campaign = CAMPAIGNS[0];
+  const openNow = clinics.filter((c) => openState(parseJSON<Hours>(c.hours, []), c.allDay).open).length;
+  const nextEvent = [...EVENTS].sort((a, b) => +a.start - +b.start).find((e) => +e.start > Date.now());
 
   return (
     <>
@@ -257,6 +262,28 @@ export default async function Home() {
               <p className="mt-auto pt-6 text-[12.5px] font-semibold text-ink-700">{g.expert.name} <span className="font-normal text-ink-400">· {g.expert.role}</span></p>
             </Link>
           ))}
+        </div>
+      </section>
+
+      {/* ——— ВСЁ ВОКРУГ ПИТОМЦА ——— */}
+      <section className="container-x py-12">
+        <SectionHead eyebrow="Одна платформа для всего пути" title={<>Всё, что нужно <span className="italic font-medium text-clay">после «да»</span></>} text="Врач, корм, уход, выставки и встречи с животными вживую. Чтобы взятый из приюта питомец остался дома, а не вернулся обратно." />
+        <div className="grid gap-4 md:grid-cols-3">
+          <Link href="/vets" className="group flex min-h-[220px] flex-col rounded-4xl bg-pine p-7 text-ivory transition hover:bg-pine-800">
+            <Stethoscope className="size-7 text-brass-300" strokeWidth={1.6} />
+            <p className="font-display mt-auto text-[30px] leading-none font-semibold">Ветклиники</p>
+            <p className="mt-2 text-[13.5px] text-ivory/70">{openNow} из {clinics.length} открыты прямо сейчас · запись онлайн, честные цены</p>
+          </Link>
+          <Link href="/animals" className="card group flex min-h-[220px] flex-col p-7 transition hover:-translate-y-1 hover:shadow-lift">
+            <PawPrint className="size-7 text-clay" strokeWidth={1.6} />
+            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">Все животные</p>
+            <p className="mt-2 text-[13.5px] text-ink-500">Собаки, кошки, кролики, птицы, рептилии: корм, уход, разведение</p>
+          </Link>
+          <Link href={nextEvent ? `/events/${nextEvent.slug}` : "/events"} className="card group flex min-h-[220px] flex-col p-7 transition hover:-translate-y-1 hover:shadow-lift">
+            <CalendarHeart className="size-7 text-clay" strokeWidth={1.6} />
+            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">Выставки и события</p>
+            <p className="mt-2 text-[13.5px] text-ink-500">{nextEvent ? `Ближайшее: ${nextEvent.title}` : "Дни знакомств, выставки, лекции"}</p>
+          </Link>
         </div>
       </section>
 

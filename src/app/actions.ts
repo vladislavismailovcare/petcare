@@ -5,8 +5,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { encrypt, trackCode } from "@/lib/crypto";
-import { signIn, signOut } from "@/lib/auth";
-import { isStaff } from "@/lib/roles";
+import { currentUser, register, signIn, signOut } from "@/lib/auth";
+import { homeFor } from "@/lib/roles";
+import { password } from "@/lib/validators";
 
 export type FormState = { ok?: boolean; error?: string; code?: string; message?: string } | null;
 
@@ -47,9 +48,10 @@ export async function applyForPet(_: FormState, fd: FormData): Promise<FormState
   const pet = await db.pet.findUnique({ where: { id: r.data.petId } });
   if (!pet || pet.status === "adopted") return { error: "Этот питомец уже нашёл дом" };
   const code = trackCode("AD");
+  const me = await currentUser();
   await db.application.create({
     data: {
-      code, petId: pet.id, name: r.data.name, contactEnc: encrypt(r.data.contact), channel: r.data.channel, city: r.data.city,
+      code, userId: me?.id ?? null, petId: pet.id, name: r.data.name, contactEnc: encrypt(r.data.contact), channel: r.data.channel, city: r.data.city,
       housing: r.data.housing, experience: r.data.experience, family: r.data.family, readiness: r.data.readiness || null, message: r.data.message || null,
     },
   });
@@ -68,8 +70,9 @@ export async function pledge(_: FormState, fd: FormData): Promise<FormState> {
   const left = req.needed - req.covered;
   const amount = Math.min(r.data.amount, Math.max(left, 1));
   const code = trackCode("PL");
+  const me = await currentUser();
   await db.$transaction([
-    db.pledge.create({ data: { code, requestId: req.id, name: r.data.name, contactEnc: encrypt(r.data.contact), amount, way: r.data.way } }),
+    db.pledge.create({ data: { code, userId: me?.id ?? null, requestId: req.id, name: r.data.name, contactEnc: encrypt(r.data.contact), amount, way: r.data.way } }),
     db.helpRequest.update({ where: { id: req.id }, data: { status: "progress" } }),
     db.helpUpdate.create({ data: { requestId: req.id, kind: "info", text: `${r.data.name.split(" ")[0]} обещает закрыть ${amount} ${req.unit}` } }),
   ]);
@@ -87,9 +90,10 @@ export async function donate(_: FormState, fd: FormData): Promise<FormState> {
   const f = await db.fundraiser.findUnique({ where: { id: r.data.fundraiserId } });
   if (!f || f.status !== "active") return { error: "Сбор завершён" };
   const code = trackCode("DN");
+  const me = await currentUser();
   const raised = f.raised + r.data.amount;
   await db.$transaction([
-    db.donation.create({ data: { code, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null } }),
+    db.donation.create({ data: { code, userId: me?.id ?? null, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null } }),
     db.fundraiser.update({ where: { id: f.id }, data: { raised, donors: { increment: 1 }, status: raised >= f.goal ? "done" : "active" } }),
   ]);
   revalidatePath(`/donate/${f.slug}`);
@@ -106,8 +110,9 @@ export async function signup(_: FormState, fd: FormData): Promise<FormState> {
   const o = await db.opportunity.findUnique({ where: { id: r.data.opportunityId } });
   if (!o || o.status !== "open" || o.taken >= o.spots) return { error: "Места закончились — посмотрите другие задачи" };
   const code = trackCode("VL");
+  const me = await currentUser();
   await db.$transaction([
-    db.signup.create({ data: { code, opportunityId: o.id, name: r.data.name, contactEnc: encrypt(r.data.contact), skills: r.data.skills ?? "" } }),
+    db.signup.create({ data: { code, userId: me?.id ?? null, opportunityId: o.id, name: r.data.name, contactEnc: encrypt(r.data.contact), skills: r.data.skills ?? "" } }),
     db.opportunity.update({ where: { id: o.id }, data: { taken: { increment: 1 } } }),
   ]);
   revalidatePath("/volunteer");
@@ -153,15 +158,180 @@ export async function applyShelter(_: FormState, fd: FormData): Promise<FormStat
   return { ok: true, message: "Заявка у модератора. Мы позвоним в течение 3 рабочих дней и договоримся о проверке документов и выезде." };
 }
 
-/* ——— вход и выход ——— */
-export async function login(_: FormState, fd: FormData): Promise<FormState> {
-  const g = await guard(fd);
-  if (g) return { error: g };
-  const u = await signIn(String(fd.get("email") ?? ""), String(fd.get("password") ?? ""));
-  if (!u) return { error: "Неверный e-mail или пароль" };
-  redirect(isStaff(u.role) ? "/admin" : "/cabinet");
+/* ——— вход, регистрация, выход ——— */
+// отдельный лимит для входа: не больше 20 попыток за 10 минут с одного адреса, вне зависимости от e-mail
+const authHits = new Map<string, number[]>();
+async function authGuard(fd: FormData) {
+  if (String(fd.get("website") ?? "")) return "Ошибка отправки";
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  const now = Date.now();
+  const list = (authHits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
+  if (list.length >= 20) return "Слишком много попыток входа с этого устройства. Подождите 10 минут.";
+  list.push(now);
+  authHits.set(ip, list);
+  return null;
 }
+/** Переход только на свои страницы, чтобы ссылкой ?next= нельзя было увести на чужой сайт */
+const safeNext = (v: FormDataEntryValue | null) => {
+  const n = String(v ?? "");
+  return n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/\\") ? n : null;
+};
+
+export async function login(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await authGuard(fd);
+  if (g) return { error: g };
+  const r = await signIn(String(fd.get("email") ?? ""), String(fd.get("password") ?? ""));
+  if ("error" in r) return { error: r.error };
+  const next = safeNext(fd.get("next"));
+  redirect(r.user.role === "member" && next ? next : homeFor(r.user.role));
+}
+
+const RegSchema = z.object({
+  name, consent,
+  email: z.string().trim().toLowerCase().email("Проверьте e-mail").max(120),
+  password,
+  password2: z.string(),
+  city: z.string().optional(),
+}).refine((d) => d.password === d.password2, { message: "Пароли не совпадают", path: ["password2"] });
+
+export async function signUp(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await authGuard(fd);
+  if (g) return { error: g };
+  const r = RegSchema.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  const res = await register(r.data);
+  if ("error" in res) return { error: res.error };
+  redirect(safeNext(fd.get("next")) ?? "/me?welcome=1");
+}
+
 export async function logout() {
   await signOut();
   redirect("/");
+}
+
+/* ——— Ветклиники: запись на приём ——— */
+const VetSchema = z.object({
+  clinicId: z.string().min(1),
+  name, contact, consent,
+  channel: z.enum(["whatsapp", "telegram", "call"]).default("call"),
+  petName: z.string().trim().min(1, "Как зовут питомца?").max(40),
+  species: z.string().min(1, "Кто у вас?"),
+  service: z.string().min(1, "Выберите услугу"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Выберите день"),
+  slot: z.string().regex(/^\d{2}:\d{2}$/, "Выберите время"),
+  note: z.string().trim().max(500).optional(),
+  fromShelter: z.string().optional(),
+});
+export async function bookVet(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const r = VetSchema.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  const c = await db.clinic.findUnique({ where: { id: r.data.clinicId } });
+  if (!c || c.status !== "published") return { error: "Клиника сейчас не принимает записи через Pet Care" };
+  const when = new Date(`${r.data.date}T${r.data.slot}:00+05:00`);
+  if (when.getTime() < Date.now() - 30 * 60_000) return { error: "Это время уже прошло, выберите другое" };
+  if (when.getTime() > Date.now() + 15 * 86_400_000) return { error: "Запись открыта на ближайшие 7 дней" };
+  const busy = await db.booking.count({ where: { kind: "vet", target: c.slug, date: when, status: { in: ["new", "confirmed"] } } });
+  if (busy >= 2) return { error: "Это время только что заняли. Выберите соседний слот." };
+  const code = trackCode("VT");
+  const me = await currentUser();
+  await db.booking.create({
+    data: {
+      code, kind: "vet", target: c.slug, userId: me?.id ?? null, name: r.data.name, contactEnc: encrypt(r.data.contact), channel: r.data.channel,
+      petName: r.data.petName, species: r.data.species, service: r.data.service, date: when, slot: r.data.slot,
+      note: [r.data.fromShelter === "on" ? "Животное из приюта (скидка)" : "", r.data.note ?? ""].filter(Boolean).join(" · ") || null,
+    },
+  });
+  return { ok: true, code, message: `${c.name} подтвердит запись по телефону или в ${r.data.channel === "telegram" ? "Telegram" : r.data.channel === "whatsapp" ? "WhatsApp" : "звонком"}.` };
+}
+
+/* ——— Ветклиники: отзыв (публикуется после модерации) ——— */
+const ReviewSchema = z.object({
+  clinicId: z.string().min(1),
+  name,
+  rating: z.coerce.number().int().min(1, "Поставьте оценку").max(5),
+  care: z.coerce.number().int().min(1).max(5).optional(),
+  clarity: z.coerce.number().int().min(1).max(5).optional(),
+  text: z.string().trim().min(20, "Расскажите подробнее: хотя бы пару предложений").max(1000),
+  code: z.string().trim().max(20).optional(),
+});
+export async function reviewClinic(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const raw = Object.fromEntries(fd);
+  const r = ReviewSchema.safeParse({ ...raw, care: raw.care || undefined, clarity: raw.clarity || undefined });
+  if (!r.success) return { error: first(r.error) };
+  const c = await db.clinic.findUnique({ where: { id: r.data.clinicId } });
+  if (!c) return { error: "Клиника не найдена" };
+  const me = await currentUser();
+  // «подтверждённый визит»: номер записи в эту клинику со статусом «состоялось» или запись этого аккаунта
+  const code = r.data.code?.toUpperCase();
+  const visit = await db.booking.findFirst({
+    where: { kind: "vet", target: c.slug, status: { in: ["confirmed", "done"] }, OR: [...(code ? [{ code }] : []), ...(me ? [{ userId: me.id }] : [])] },
+  });
+  await db.clinicReview.create({
+    data: { clinicId: c.id, userId: me?.id ?? null, name: r.data.name, rating: r.data.rating, care: r.data.care, clarity: r.data.clarity, text: r.data.text, visited: !!visit },
+  });
+  return { ok: true, message: visit ? "Спасибо! Визит подтверждён, отзыв появится после проверки модератором." : "Спасибо! Отзыв появится после проверки модератором." };
+}
+
+/* ——— События и выставки: регистрация ——— */
+const EventSchema = z.object({
+  event: z.string().min(1),
+  name, contact, consent,
+  people: z.coerce.number().int().min(1).max(6).default(1),
+  service: z.enum(["guest", "participant", "volunteer"]).default("guest"),
+  petName: z.string().trim().max(40).optional(),
+  note: z.string().trim().max(300).optional(),
+});
+export async function bookEvent(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const r = EventSchema.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  const { eventBySlug } = await import("@/lib/events");
+  const e = eventBySlug(r.data.event);
+  if (!e) return { error: "Событие не найдено" };
+  if (e.start.getTime() < Date.now()) return { error: "Событие уже прошло" };
+  const taken = e.taken + (await db.booking.aggregate({ where: { kind: "event", target: e.slug, status: { not: "cancelled" } }, _sum: { people: true } }))._sum.people!;
+  if (taken + r.data.people > e.capacity) return { error: "Мест не осталось. Подпишитесь на приют, чтобы узнать о следующем событии." };
+  if (r.data.service === "participant" && !r.data.petName) return { error: "Укажите кличку питомца-участника" };
+  const code = trackCode("EV");
+  const me = await currentUser();
+  await db.booking.create({
+    data: { code, kind: "event", target: e.slug, userId: me?.id ?? null, name: r.data.name, contactEnc: encrypt(r.data.contact), people: r.data.people, service: r.data.service, petName: r.data.petName || null, note: r.data.note || null, date: e.start },
+  });
+  revalidatePath(`/events/${e.slug}`);
+  return { ok: true, code };
+}
+
+/* ——— Заявка ветклиники: попадает к модератору, публикуется после проверки лицензии ——— */
+const ClinicApply = z.object({
+  name: z.string().trim().min(2, "Название клиники").max(80),
+  city: z.string().min(1),
+  address: z.string().trim().min(5, "Адрес клиники").max(160),
+  phone: contact,
+  license: z.string().trim().min(4, "Номер лицензии на ветеринарную деятельность").max(40),
+  about: z.string().trim().min(30, "Расскажите о клинике хотя бы в паре предложений").max(1200),
+  allDay: z.string().optional(),
+  consent,
+});
+export async function applyClinic(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const r = ClinicApply.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  const species = fd.getAll("species").map(String).filter((x) => x.length < 12).slice(0, 8);
+  const base = r.data.name.toLowerCase().replace(/[^a-zа-я0-9]+/gi, "-").slice(0, 30);
+  const slug = `${base}-${Math.random().toString(36).slice(2, 6)}`.replace(/[^a-z0-9-]/g, "") || `clinic-${Date.now()}`;
+  const week = Array(7).fill([9, 19]);
+  await db.clinic.create({
+    data: {
+      slug: /^[a-z]/.test(slug) ? slug : `clinic-${slug}`, name: r.data.name, city: r.data.city, address: r.data.address, phone: r.data.phone, license: r.data.license,
+      about: r.data.about, founded: new Date().getFullYear(), allDay: r.data.allDay === "on", hours: JSON.stringify(week),
+      species: JSON.stringify(species.length ? species : ["dog", "cat"]), services: "[]", doctors: "[]", equipment: "[]", status: "pending",
+    },
+  });
+  return { ok: true, message: "Модератор сверит лицензию и свяжется в течение 3 рабочих дней, чтобы заполнить прайс, врачей и часы работы. Подключение бесплатное." };
 }

@@ -7,6 +7,7 @@ import { PetArt } from "@/components/cards";
 import { SavedCodes } from "@/components/SavedCodes";
 import { APPLICATION_STATUS, REQUEST_STATUS } from "@/lib/catalog";
 import { dateTime, money } from "@/lib/format";
+import { BOOKING_STATUS, SERVICES } from "@/lib/vets";
 
 export const metadata: Metadata = { title: "Статус по номеру" };
 export const dynamic = "force-dynamic";
@@ -72,6 +73,46 @@ async function lookup(code: string) {
       </div>
     );
   }
+  if (/^(VT|EV|JB)-/.test(c)) {
+    const b = await db.booking.findUnique({ where: { code: c } });
+    if (!b) return null;
+    const st = BOOKING_STATUS[b.status] ?? BOOKING_STATUS.new;
+    if (b.kind === "vet") {
+      const cl = await db.clinic.findUnique({ where: { slug: b.target } });
+      return (
+        <div>
+          <p className="eyebrow text-clay">Запись к ветеринару</p>
+          <Link href={`/vets/${b.target}`} className="font-display mt-2 block text-[36px] leading-tight font-semibold text-pine hover:text-clay">{cl?.name ?? "Клиника"}</Link>
+          <p className="mt-2 text-[14px] text-ink-500">{b.petName} · {SERVICES[b.service ?? ""]?.label ?? "Приём"} · {b.date ? dateTime(b.date) : ""}{cl && <> · {cl.address}, {cl.phone}</>}</p>
+          <div className="mt-6"><Steps steps={["Заявка отправлена", "Клиника подтвердила", "Приём состоялся"]} current={st.step} failed={st.step < 0 ? st.hint : undefined} /></div>
+          <p className="mt-5 rounded-2xl bg-ivory p-4 text-[14px] text-ink-700"><b>Сейчас:</b> {st.hint}{b.reply && <><br /><b>Клиника:</b> {b.reply}</>}</p>
+          {b.status === "done" && <Link href={`/vets/${b.target}#reviews`} className="btn-ghost mt-4">Оставить отзыв</Link>}
+        </div>
+      );
+    }
+    const { eventBySlug, jobBySlug } = await import("@/lib/events");
+    if (b.kind === "event") {
+      const e = eventBySlug(b.target);
+      return (
+        <div>
+          <p className="eyebrow text-clay">Регистрация на событие · {b.people} чел.</p>
+          <Link href={`/events/${b.target}`} className="font-display mt-2 block text-[36px] leading-tight font-semibold text-pine hover:text-clay">{e?.title ?? "Событие"}</Link>
+          <p className="mt-2 text-[14px] text-ink-500">{e ? `${dateTime(e.start)} · ${e.place}` : ""}</p>
+          <div className="mt-6"><Steps steps={["Вы зарегистрированы", "Организатор подтвердил", "Событие прошло"]} current={st.step} failed={st.step < 0 ? "Регистрация отменена" : undefined} /></div>
+        </div>
+      );
+    }
+    const j = jobBySlug(b.target);
+    return (
+      <div>
+        <p className="eyebrow text-clay">Отклик на вакансию</p>
+        <Link href={`/jobs/${b.target}`} className="font-display mt-2 block text-[36px] leading-tight font-semibold text-pine hover:text-clay">{j?.title ?? "Вакансия"}</Link>
+        <p className="mt-2 text-[14px] text-ink-500">{j?.org} · отправлен {dateTime(b.createdAt)}</p>
+        <div className="mt-6"><Steps steps={["Отклик отправлен", "Приглашение на встречу", "Решение"]} current={st.step} failed={st.step < 0 ? "Работодатель выбрал другого кандидата" : undefined} /></div>
+        {b.reply && <p className="mt-5 rounded-2xl bg-ivory p-4 text-[14px] text-ink-700"><b>Ответ:</b> {b.reply}</p>}
+      </div>
+    );
+  }
   return null;
 }
 
@@ -83,7 +124,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
       <PageHero
         eyebrow="Отслеживание · ваш след"
         title={<>Что стало с <span className="italic font-medium text-clay">вашей помощью?</span></>}
-        text="Каждое действие на Pet Care получает номер: анкета (AD), помощь вещами (PL), пожертвование (DN), волонтёрство (VL). По нему видно статус без регистрации."
+        text="Каждое действие на Pet Care получает номер: анкета (AD), помощь вещами (PL), пожертвование (DN), волонтёрство (VL), запись к ветеринару (VT), событие (EV), отклик на вакансию (JB). По нему видно статус без регистрации."
       />
       <section className="container-x max-w-3xl">
         <form className="card flex gap-2 p-2" action="/track">
@@ -96,7 +137,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
             {result ?? <p className="text-center text-ink-500">Номер <b className="font-mono">{code}</b> не найден. Проверьте, нет ли опечатки.</p>}
           </div>
         )}
-        {!code && <p className="mt-6 text-center text-[13px] text-ink-400">Попробуйте демо-номер: <Link href="/track?code=AD-DEMO-01" className="font-mono font-bold text-clay">AD-DEMO-01</Link></p>}
+        {!code && <p className="mt-6 text-center text-[13px] text-ink-400">Попробуйте демо-номера: <Link href="/track?code=AD-DEMO-01" className="font-mono font-bold text-clay">AD-DEMO-01</Link> или <Link href="/track?code=VT-DEMO-01" className="font-mono font-bold text-clay">VT-DEMO-01</Link></p>}
       </section>
     </>
   );

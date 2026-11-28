@@ -2,25 +2,56 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
-import { Menu, X, Search, BookOpen, HandHeart, House, PawPrint, Users } from "lucide-react";
+import { Menu, X, Search, BookOpen, HandHeart, House, PawPrint, Users, UserRound } from "lucide-react";
 import { Logo } from "./Logo";
 
 export const NAV = [
   { href: "/pets", label: "Взять домой" },
   { href: "/shelters", label: "Приюты" },
+  { href: "/vets", label: "Ветклиники" },
   { href: "/help", label: "Нужна помощь" },
   { href: "/donate", label: "Сборы" },
   { href: "/volunteer", label: "Волонтёрство" },
   { href: "/care", label: "Знания" },
-  { href: "/community", label: "Сообщество" },
 ];
 
-export function Header({ staff }: { staff?: { name: string; href: string } | null }) {
+/** Второстепенные разделы: в мобильном меню идут плиткой под основными */
+const MORE = [
+  { href: "/community", label: "Сообщество" },
+  { href: "/animals", label: "Все животные" },
+  { href: "/events", label: "Выставки и события" },
+  { href: "/ready", label: "Готов ли я к питомцу?" },
+  { href: "/trust", label: "Как мы проверяем" },
+  { href: "/track", label: "Статус по номеру" },
+  { href: "/for-shelters", label: "Для приютов и клиник" },
+];
+
+export function Header({ account }: { account?: { name: string; href: string } | null }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => setOpen(false), [path]);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  // пока меню открыто: страница под ним зафиксирована (надёжно и на Android, и на iOS), нижнее меню скрыто
+  useEffect(() => {
+    if (!open) return;
+    const y = window.scrollY;
+    const b = document.body.style;
+    const prev = { position: b.position, top: b.top, width: b.width, overflow: b.overflow };
+    Object.assign(b, { position: "fixed", top: `-${y}px`, width: "100%", overflow: "hidden" });
+    document.documentElement.dataset.menu = "open";
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => {
+      Object.assign(b, prev);
+      delete document.documentElement.dataset.menu;
+      window.scrollTo({ top: y, behavior: "instant" as ScrollBehavior });
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8);
     on();
@@ -30,7 +61,7 @@ export function Header({ staff }: { staff?: { name: string; href: string } | nul
   const active = (href: string) => path === href || path.startsWith(href + "/");
 
   return (
-    <header className={clsx("no-print sticky top-0 z-40 transition-all duration-500", scrolled ? "bg-ivory/85 shadow-[0_1px_0_rgb(27_27_24/0.06)] backdrop-blur-xl" : "bg-ivory")}>
+    <header className={clsx("no-print sticky top-0 z-40 transition-[background-color,box-shadow] duration-500", scrolled ? "bg-ivory/85 shadow-[0_1px_0_rgb(27_27_24/0.06)] backdrop-blur-xl" : "bg-ivory")}>
       <div className="container-x flex h-[72px] items-center justify-between gap-4">
         <Link href="/" aria-label="Pet Care — на главную">
           <Logo />
@@ -54,26 +85,57 @@ export function Header({ staff }: { staff?: { name: string; href: string } | nul
           <Link href="/track" className="hidden size-10 place-items-center rounded-full text-ink-700 ring-1 ring-ink/10 transition hover:bg-white sm:grid" title="Проверить статус по номеру">
             <Search className="size-4" />
           </Link>
-          {staff ? (
-            <Link href={staff.href} className="btn-dark hidden !px-5 !py-2.5 !text-[13.5px] sm:inline-flex">{staff.name}</Link>
+          {account ? (
+            <Link href={account.href} className="btn-dark hidden !px-5 !py-2.5 !text-[13.5px] sm:inline-flex"><UserRound className="size-4" /> {account.name}</Link>
           ) : (
-            <Link href="/ready" className="btn-dark hidden !px-5 !py-2.5 !text-[13.5px] sm:inline-flex">Готов ли я к питомцу?</Link>
+            <>
+              <Link href="/login" className="hidden size-10 place-items-center rounded-full text-ink-700 ring-1 ring-ink/10 transition hover:bg-white sm:grid" title="Войти или зарегистрироваться" aria-label="Войти">
+                <UserRound className="size-4" />
+              </Link>
+              <Link href="/ready" className="btn-dark hidden !px-5 !py-2.5 !text-[13.5px] sm:inline-flex">Готов ли я к питомцу?</Link>
+            </>
           )}
           <button onClick={() => setOpen((v) => !v)} className="grid size-11 place-items-center rounded-full ring-1 ring-ink/10 xl:hidden" aria-label="Меню" aria-expanded={open}>
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
         </div>
       </div>
-      {open && (
-        <div className="border-t border-ink/5 bg-ivory xl:hidden">
-          <nav className="container-x grid gap-1 py-4">
-            {[...NAV, { href: "/ready", label: "Готов ли я к питомцу?" }, { href: "/trust", label: "Как мы проверяем" }, { href: "/track", label: "Статус по номеру" }, { href: "/for-shelters", label: "Для приютов" }].map((n) => (
-              <Link key={n.href} href={n.href} className={clsx("font-display rounded-2xl px-3 py-2.5 text-[26px] font-semibold", active(n.href) ? "text-clay" : "text-pine")}>
-                {n.label}
-              </Link>
-            ))}
-          </nav>
-        </div>
+      {mounted && createPortal(
+        <div className={clsx("no-print fixed inset-0 z-[60] xl:hidden", !open && "pointer-events-none")} aria-hidden={!open}>
+          <button
+            type="button" tabIndex={-1} aria-label="Закрыть меню" onClick={() => setOpen(false)}
+            className={clsx("absolute inset-0 bg-pine-950/45 transition-opacity duration-300", open ? "opacity-100" : "opacity-0")}
+          />
+          <div
+            role="dialog" aria-modal="true" aria-label="Меню" inert={!open}
+            className={clsx(
+              "absolute top-0 right-0 bottom-0 flex w-[min(84vw,360px)] flex-col bg-ivory shadow-lift transition-transform duration-300 ease-[var(--ease-spring)]",
+              open ? "translate-x-0" : "translate-x-full",
+            )}
+          >
+            <div className="flex h-[56px] shrink-0 items-center justify-between border-b border-ink/5 px-5">
+              <span className="eyebrow text-ink-400">Разделы</span>
+              <button onClick={() => setOpen(false)} className="grid size-10 place-items-center rounded-full ring-1 ring-ink/10" aria-label="Закрыть меню"><X className="size-5" /></button>
+            </div>
+            <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2" aria-label="Все разделы">
+              {NAV.map((n) => (
+                <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className={clsx("font-display block rounded-xl px-3 py-[5px] text-[20px] leading-tight font-semibold", active(n.href) ? "bg-pine/[0.06] text-clay" : "text-pine")}>
+                  {n.label}
+                </Link>
+              ))}
+              <div className="mx-3 my-1.5 h-px bg-ink/10" />
+              {MORE.map((n) => (
+                <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className={clsx("block rounded-xl px-3 py-[5px] text-[14.5px] font-semibold", active(n.href) ? "bg-pine/[0.06] text-clay" : "text-ink-700")}>
+                  {n.label}
+                </Link>
+              ))}
+            </nav>
+            <div className="shrink-0 border-t border-ink/5 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+              <Link href={account ? account.href : "/login"} onClick={() => setOpen(false)} className="btn-dark w-full !py-3"><UserRound className="size-4" /> {account ? account.name : "Войти или зарегистрироваться"}</Link>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
     </header>
   );
@@ -91,7 +153,7 @@ export function BottomNav() {
   const path = usePathname();
   if (path.startsWith("/print") || path.startsWith("/admin") || path.startsWith("/cabinet")) return null;
   return (
-    <nav className="no-print fixed inset-x-3 bottom-3 z-40 rounded-full bg-pine/95 px-2 py-1.5 shadow-lift backdrop-blur-lg md:hidden" aria-label="Быстрая навигация">
+    <nav className="bottom-nav no-print fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 rounded-full bg-pine/95 px-2 py-1.5 shadow-lift backdrop-blur-lg md:hidden" aria-label="Быстрая навигация">
       <ul className="grid grid-cols-5">
         {BOTTOM.map(({ href, label, icon: I }) => {
           const on = href === "/" ? path === "/" : path.startsWith(href);

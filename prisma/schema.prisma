@@ -14,40 +14,40 @@ datasource db {
 
 /// Приют, фонд или частная передержка. Публикуется только после проверки.
 model Shelter {
-  id            String   @id @default(cuid())
-  slug          String   @unique
-  name          String
-  kind          String   // shelter | fund | foster | municipal
-  city          String   // key, см. src/lib/catalog.ts
-  district      String?
-  address       String
-  mapX          Float    @default(50) // положение на схеме города, 0–100
-  mapY          Float    @default(50)
-  phone         String
-  email         String?
-  website       String?
-  instagram     String?
-  about         String
-  founded       Int
-  capacity      Int
-  animalsNow    Int
-  visitHours    String
-  visitRules    String
-  bin           String?  // БИН организации (для юрлиц)
-  accountNote   String?  // куда уходят пожертвования: реквизиты приюта
-  hue           Int      @default(150)
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  name        String
+  kind        String // shelter | fund | foster | municipal
+  city        String // key, см. src/lib/catalog.ts
+  district    String?
+  address     String
+  mapX        Float   @default(50) // положение на схеме города, 0–100
+  mapY        Float   @default(50)
+  phone       String
+  email       String?
+  website     String?
+  instagram   String?
+  about       String
+  founded     Int
+  capacity    Int
+  animalsNow  Int
+  visitHours  String
+  visitRules  String
+  bin         String? // БИН организации (для юрлиц)
+  accountNote String? // куда уходят пожертвования: реквизиты приюта
+  hue         Int     @default(150)
 
   // уровни проверки: 1 документы, 2 выезд модератора, 3 отчёты о расходах, 4 рекомендация сообщества
-  checkDocs     Boolean  @default(false)
-  checkVisit    Boolean  @default(false)
-  checkReports  Boolean  @default(false)
-  checkCommunity Boolean @default(false)
-  verifiedAt    DateTime?
-  status        String   @default("pending") // pending | published | hidden
-  contactName   String?
-  contactEnc    String?  // контакт заявителя (зашифрован)
+  checkDocs      Boolean   @default(false)
+  checkVisit     Boolean   @default(false)
+  checkReports   Boolean   @default(false)
+  checkCommunity Boolean   @default(false)
+  verifiedAt     DateTime?
+  status         String    @default("pending") // pending | published | hidden
+  contactName    String?
+  contactEnc     String? // контакт заявителя (зашифрован)
 
-  createdAt     DateTime @default(now())
+  createdAt     DateTime      @default(now())
   pets          Pet[]
   requests      HelpRequest[]
   fundraisers   Fundraiser[]
@@ -56,81 +56,84 @@ model Shelter {
 }
 
 model Pet {
-  id            String   @id @default(cuid())
-  slug          String   @unique
-  number        Int      @unique // номер вольера/паспорта для QR
-  name          String
-  species       String   // dog | cat
-  sex           String   // f | m
-  ageMonths     Int
-  size          String   // s | m | l
-  breed         String   @default("Метис")
-  coat          String   // JSON: { base, accent, pattern, ears } для иллюстрированного портрета
-  photoUrl      String?
-  story         String
-  character     String   // JSON: string[]
-  energy        Int      @default(2) // 1 спокойный, 2 умеренный, 3 активный
-  vaccinated    Boolean  @default(true)
-  sterilized    Boolean  @default(true)
-  chipped       Boolean  @default(true)
-  specialNeeds  String?
-  goodKids      Boolean  @default(true)
-  goodCats      Boolean  @default(false)
-  goodDogs      Boolean  @default(true)
-  firstTimeOk   Boolean  @default(true) // подходит тем, у кого не было питомца
-  status        String   @default("available") // available | reserved | adopted
-  arrivedAt     DateTime
-  curator       String
-  shelterId     String
-  shelter       Shelter  @relation(fields: [shelterId], references: [id], onDelete: Cascade)
-  applications  Application[]
-  requests      HelpRequest[]
-  fundraisers   Fundraiser[]
-  createdAt     DateTime @default(now())
+  id           String        @id @default(cuid())
+  slug         String        @unique
+  number       Int           @unique // номер вольера/паспорта для QR
+  name         String
+  species      String // dog | cat
+  sex          String // f | m
+  ageMonths    Int
+  size         String // s | m | l
+  breed        String        @default("Метис")
+  coat         String // JSON: { base, accent, pattern, ears } для иллюстрированного портрета
+  photoUrl     String?
+  story        String
+  character    String // JSON: string[]
+  energy       Int           @default(2) // 1 спокойный, 2 умеренный, 3 активный
+  vaccinated   Boolean       @default(true)
+  sterilized   Boolean       @default(true)
+  chipped      Boolean       @default(true)
+  specialNeeds String?
+  goodKids     Boolean       @default(true)
+  goodCats     Boolean       @default(false)
+  goodDogs     Boolean       @default(true)
+  firstTimeOk  Boolean       @default(true) // подходит тем, у кого не было питомца
+  status       String        @default("available") // available | reserved | adopted
+  arrivedAt    DateTime
+  curator      String
+  shelterId    String
+  shelter      Shelter       @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  applications Application[]
+  requests     HelpRequest[]
+  fundraisers  Fundraiser[]
+  favorites    Favorite[]
+  createdAt    DateTime      @default(now())
 }
 
 /// Анкета будущего владельца
 model Application {
-  id          String   @id @default(cuid())
-  code        String   @unique // номер для отслеживания статуса
-  petId       String
-  pet         Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
-  name        String
-  contactEnc  String
-  channel     String   // whatsapp | telegram | call
-  city        String
-  housing     String   // flat | house | rent
-  experience  String   // none | had | has
-  family      String
-  readiness   Int?     // результат симулятора, 0–100
-  message     String?
-  status      String   @default("new") // new | call | meeting | approved | declined
-  note        String?  // ответ приюта, виден заявителю
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String   @id @default(cuid())
+  code       String   @unique // номер для отслеживания статуса
+  userId     String? // если человек вошёл в аккаунт
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  petId      String
+  pet        Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  name       String
+  contactEnc String
+  channel    String // whatsapp | telegram | call
+  city       String
+  housing    String // flat | house | rent
+  experience String // none | had | has
+  family     String
+  readiness  Int? // результат симулятора, 0–100
+  message    String?
+  status     String   @default("new") // new | call | meeting | approved | declined
+  note       String? // ответ приюта, виден заявителю
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 
 /// Запрос приюта: корм, лекарства, оборудование, транспорт, ситуация
 model HelpRequest {
-  id          String   @id @default(cuid())
-  shelterId   String
-  shelter     Shelter  @relation(fields: [shelterId], references: [id], onDelete: Cascade)
-  petId       String?
-  pet         Pet?     @relation(fields: [petId], references: [id], onDelete: SetNull)
-  title       String
-  category    String   // food | meds | equipment | transport | vet | other
-  urgency     String   @default("normal") // urgent | soon | normal
-  details     String
-  unit        String   // кг, шт, уп, поездки
-  needed      Int
-  covered     Int      @default(0)
-  dropoff     String   // куда привезти
-  deadline    DateTime?
-  status      String   @default("moderation") // moderation | open | progress | done | rejected
-  verifiedBy  String?
-  createdAt   DateTime @default(now())
-  updates     HelpUpdate[]
-  pledges     Pledge[]
+  id         String       @id @default(cuid())
+  shelterId  String
+  shelter    Shelter      @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  petId      String?
+  pet        Pet?         @relation(fields: [petId], references: [id], onDelete: SetNull)
+  title      String
+  category   String // food | meds | equipment | transport | vet | other
+  urgency    String       @default("normal") // urgent | soon | normal
+  details    String
+  unit       String // кг, шт, уп, поездки
+  needed     Int
+  covered    Int          @default(0)
+  dropoff    String // куда привезти
+  deadline   DateTime?
+  status     String       @default("moderation") // moderation | open | progress | done | rejected
+  verifiedBy String?
+  createdAt  DateTime     @default(now())
+  updates    HelpUpdate[]
+  pledges    Pledge[]
 }
 
 model HelpUpdate {
@@ -146,45 +149,49 @@ model HelpUpdate {
 model Pledge {
   id         String      @id @default(cuid())
   code       String      @unique
+  userId     String?
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   requestId  String
   request    HelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   name       String
   contactEnc String
   amount     Int
-  way        String      // bring | delivery | buy
+  way        String // bring | delivery | buy
   status     String      @default("promised") // promised | received | cancelled
   createdAt  DateTime    @default(now())
 }
 
 /// Адресный сбор: на приют или конкретное животное. Деньги идут напрямую на счёт приюта.
 model Fundraiser {
-  id          String   @id @default(cuid())
-  slug        String   @unique
-  shelterId   String
-  shelter     Shelter  @relation(fields: [shelterId], references: [id], onDelete: Cascade)
-  petId       String?
-  pet         Pet?     @relation(fields: [petId], references: [id], onDelete: SetNull)
-  title       String
-  purpose     String   // на что именно
-  story       String
-  goal        Int
-  raised      Int      @default(0)
-  donors      Int      @default(0)
-  breakdown   String   // JSON: [{label, amount}] — смета
-  deadline    DateTime?
-  status      String   @default("active") // moderation | active | done | reported
-  createdAt   DateTime @default(now())
-  donations   Donation[]
-  reports     FundReport[]
+  id        String       @id @default(cuid())
+  slug      String       @unique
+  shelterId String
+  shelter   Shelter      @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  petId     String?
+  pet       Pet?         @relation(fields: [petId], references: [id], onDelete: SetNull)
+  title     String
+  purpose   String // на что именно
+  story     String
+  goal      Int
+  raised    Int          @default(0)
+  donors    Int          @default(0)
+  breakdown String // JSON: [{label, amount}] — смета
+  deadline  DateTime?
+  status    String       @default("active") // moderation | active | done | reported
+  createdAt DateTime     @default(now())
+  donations Donation[]
+  reports   FundReport[]
 }
 
 model Donation {
   id           String     @id @default(cuid())
   code         String     @unique
+  userId       String?
+  user         User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
   fundraiserId String
   fundraiser   Fundraiser @relation(fields: [fundraiserId], references: [id], onDelete: Cascade)
   amount       Int
-  name         String?    // пусто — анонимно
+  name         String? // пусто — анонимно
   message      String?
   createdAt    DateTime   @default(now())
 }
@@ -196,34 +203,36 @@ model FundReport {
   fundraiser   Fundraiser @relation(fields: [fundraiserId], references: [id], onDelete: Cascade)
   label        String
   amount       Int
-  receipt      String     // номер чека / счёта клиники
+  receipt      String // номер чека / счёта клиники
   checked      Boolean    @default(false) // модератор сверил чек
   createdAt    DateTime   @default(now())
 }
 
 /// Волонтёрская задача приюта
 model Opportunity {
-  id          String   @id @default(cuid())
-  shelterId   String
-  shelter     Shelter  @relation(fields: [shelterId], references: [id], onDelete: Cascade)
-  title       String
-  kind        String   // walk | clean | photo | transport | foster | vet | repair | smm | event
-  skills      String   // JSON: string[] ключи навыков
-  details     String
-  when        String   // weekday | weekend | evening | flexible
-  date        DateTime?
-  hours       Int
-  spots       Int
-  taken       Int      @default(0)
-  remote      Boolean  @default(false)
-  status      String   @default("open") // open | closed
-  createdAt   DateTime @default(now())
-  signups     Signup[]
+  id        String    @id @default(cuid())
+  shelterId String
+  shelter   Shelter   @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  title     String
+  kind      String // walk | clean | photo | transport | foster | vet | repair | smm | event
+  skills    String // JSON: string[] ключи навыков
+  details   String
+  when      String // weekday | weekend | evening | flexible
+  date      DateTime?
+  hours     Int
+  spots     Int
+  taken     Int       @default(0)
+  remote    Boolean   @default(false)
+  status    String    @default("open") // open | closed
+  createdAt DateTime  @default(now())
+  signups   Signup[]
 }
 
 model Signup {
   id            String      @id @default(cuid())
   code          String      @unique
+  userId        String?
+  user          User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   opportunityId String
   opportunity   Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
   name          String
@@ -236,7 +245,7 @@ model Signup {
 /// Жалоба на недостоверный запрос или приют
 model Complaint {
   id        String   @id @default(cuid())
-  target    String   // shelter:<slug> | request:<id> | fund:<slug>
+  target    String // shelter:<slug> | request:<id> | fund:<slug>
   reason    String
   details   String?
   status    String   @default("new") // new | checked
@@ -244,31 +253,150 @@ model Complaint {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
+  id           String        @id @default(cuid())
+  email        String        @unique
   name         String
-  role         String    // owner | moderator | shelter
+  role         String // owner | moderator | shelter | member
   passwordHash String
-  active       Boolean   @default(true)
+  active       Boolean       @default(true)
+  city         String?
   shelterId    String?
-  shelter      Shelter?  @relation(fields: [shelterId], references: [id], onDelete: SetNull)
+  shelter      Shelter?      @relation(fields: [shelterId], references: [id], onDelete: SetNull)
   lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
+  failedLogins Int           @default(0) // подряд неудачных входов
+  lockedUntil  DateTime? // временная блокировка после подбора пароля
+  passwordAt   DateTime      @default(now()) // когда пароль меняли последний раз
+  createdAt    DateTime      @default(now())
   sessions     Session[]
+  applications Application[]
+  pledges      Pledge[]
+  donations    Donation[]
+  signups      Signup[]
+  favorites    Favorite[]
+  bookings     Booking[]
+  reviews      ClinicReview[]
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  petId     String
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, petId])
 }
 
 model Session {
-  id        String   @id // sha256 токена
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id         String   @id // sha256 токена
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  device     String? // «Chrome · Windows» — чтобы человек узнал своё устройство
+  ipMask     String? // адрес без последнего блока
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
 }
 
 model AuditLog {
   id        String   @id @default(cuid())
+  kind      String   @default("action") // action — работа команды | auth — входы | security — блокировки, смена пароля | account — регистрация, удаление
+  userId    String?
   userName  String
   action    String
   target    String?
+  ipMask    String?
   createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+}
+
+/// Ветеринарная клиника. Как и приют, публикуется только после проверки лицензии.
+/// Для приютов и организаций участие бесплатно.
+model Clinic {
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  name        String
+  city        String
+  district    String?
+  address     String
+  landmark    String? // «вход со двора, рядом с аптекой»
+  mapX        Float   @default(50)
+  mapY        Float   @default(50)
+  phone       String
+  whatsapp    String?
+  instagram   String?
+  about       String
+  founded     Int
+  hours       String // JSON: [[открытие, закрытие] | null] × 7, пн–вс, часы 0–24; null — выходной
+  allDay      Boolean @default(false) // круглосуточно
+  species     String // JSON: ключи из CLINIC_SPECIES
+  services    String // JSON: [{ key, price }] — цена «от», ₸
+  doctors     String // JSON: [{ name, role, years, focus }]
+  equipment   String // JSON: ключи из CLINIC_EQUIPMENT
+  homeVisit   Boolean @default(false)
+  emergency   Boolean @default(false) // принимает экстренных без записи
+  shelterCare String? // условия для животных из приютов и бездомных
+  shelterOff  Int     @default(0) // скидка для приютов, %
+  license     String? // номер лицензии на ветеринарную деятельность
+  payment     String  @default("[]") // JSON: cash | card | kaspi | transfer
+  languages   String  @default("[\"ru\",\"kk\"]")
+  hue         Int     @default(160)
+
+  checkLicense Boolean   @default(false) // 1 лицензия и регистрация
+  checkVisit   Boolean   @default(false) // 2 выезд модератора
+  checkPrices  Boolean   @default(false) // 3 прайс опубликован и совпадает с чеками
+  checkReviews Boolean   @default(false) // 4 отзывы после подтверждённых визитов
+  verifiedAt   DateTime?
+  status       String    @default("pending") // pending | published | hidden
+  createdAt    DateTime  @default(now())
+
+  reviews  ClinicReview[]
+}
+
+/// Отзыв о клинике. «Подтверждённый визит» — если автор записывался через Pet Care.
+model ClinicReview {
+  id        String   @id @default(cuid())
+  clinicId  String
+  clinic    Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name      String
+  rating    Int // 1–5
+  care      Int? // отношение к животному, 1–5
+  clarity   Int? // объяснили ли лечение и цену, 1–5
+  text      String
+  visited   Boolean  @default(false)
+  reply     String? // ответ клиники
+  status    String   @default("moderation") // moderation | published | rejected
+  createdAt DateTime @default(now())
+}
+
+/// Записи и отклики: к ветеринару, на выставку или событие, на вакансию.
+/// Каждый получает номер, по которому статус виден на /track и в личном кабинете.
+model Booking {
+  id         String    @id @default(cuid())
+  code       String    @unique // VT- клиника, EV- событие, JB- вакансия
+  kind       String // vet | event | job
+  target     String // slug клиники, события или вакансии
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name       String
+  contactEnc String
+  channel    String    @default("call")
+  petName    String?
+  species    String?
+  service    String? // услуга клиники / формат участия / тип отклика
+  date       DateTime? // желаемая дата визита
+  slot       String? // «10:30»
+  people     Int       @default(1)
+  note       String?
+  urgent     Boolean   @default(false)
+  status     String    @default("new") // new | confirmed | done | cancelled
+  reply      String? // ответ клиники, организатора или работодателя
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([kind, target])
 }

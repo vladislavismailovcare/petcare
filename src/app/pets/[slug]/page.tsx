@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Check, Minus, Printer, ShieldCheck, Stethoscope, HeartHandshake } from "lucide-react";
+import { ArrowLeft, Check, Heart, Minus, Printer, ShieldCheck, Stethoscope, HeartHandshake } from "lucide-react";
+import { currentUser } from "@/lib/auth";
+import { toggleFavorite } from "@/app/me/actions";
 import { db } from "@/lib/db";
 import { PetArt, PetCard, MoreLink } from "@/components/cards";
 import { AdoptionForm } from "@/components/forms";
@@ -33,6 +35,9 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
     where: { id: { not: pet.id }, species: pet.species, status: "available", shelter: { status: "published" } },
     take: 4, orderBy: { arrivedAt: "asc" }, include: { shelter: true },
   });
+  const me = await currentUser();
+  const fav = me ? await db.favorite.findUnique({ where: { userId_petId: { userId: me.id, petId: pet.id } } }) : null;
+  const favCount = await db.favorite.count({ where: { petId: pet.id } });
   const traits = parseList(pet.character);
   const st = PET_STATUS[pet.status];
   const he = pet.sex === "f" ? "она" : "он";
@@ -67,7 +72,16 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
               <p className="mt-3 text-center text-[11px] font-bold tracking-[0.2em] text-ink-400 uppercase">Паспорт {petNo(pet.number)}</p>
             </div>
             <div>
-              <Chip tone={st.tone}>{st.label}</Chip>
+              <div className="flex items-center justify-between gap-3">
+                <Chip tone={st.tone}>{st.label}</Chip>
+                <form action={toggleFavorite}>
+                  <input type="hidden" name="petId" value={pet.id} />
+                  <input type="hidden" name="back" value={`/pets/${pet.slug}`} />
+                  <button className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold ring-1 transition ${fav ? "bg-clay text-white ring-clay" : "text-ink-700 ring-ink/15 hover:ring-clay hover:text-clay"}`} aria-pressed={!!fav}>
+                    <Heart className={`size-4 ${fav ? "fill-current" : ""}`} /> {fav ? "В избранном" : "В избранное"}{favCount > 0 && <span className="opacity-70">· {favCount}</span>}
+                  </button>
+                </form>
+              </div>
               <h1 className="font-display mt-4 text-[64px] leading-[0.9] font-semibold text-pine sm:text-[84px]">{pet.name}</h1>
               <p className="mt-3 text-[15px] text-ink-500">{label} · {age(pet.ageMonths)} · {pet.shelter.name}, {CITIES[pet.shelter.city]}</p>
               <div className="mt-5 flex flex-wrap gap-1.5">{traits.map((t) => <Chip key={t} tone="ink">{t}</Chip>)}</div>

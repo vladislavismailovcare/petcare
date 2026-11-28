@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import clsx from "clsx";
-import { Check, Eye, LogOut } from "lucide-react";
+import { Check, Eye, Lock, LogOut, Search } from "lucide-react";
 import { db } from "@/lib/db";
 import { audit, requireStaff } from "@/lib/auth";
 import { decrypt, mask } from "@/lib/crypto";
 import { logout } from "@/app/actions";
-import { checkReport, closeComplaint, moderateRequest, setShelterStatus, toggleShelterCheck } from "./actions";
+import { checkReport, closeComplaint, moderateRequest, moderateReview, setBookingStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
+import { BOOKING_KIND, BOOKING_STATUS, CLINIC_SPECIES, CLINIC_TRUST, SERVICES, clinicLevel } from "@/lib/vets";
+import { eventBySlug, jobBySlug } from "@/lib/events";
+import { CreateUser, ResetPassword } from "./UserTools";
 import { CITIES, HELP_CATEGORY, SHELTER_KIND, TRUST_LEVELS, trustLevel } from "@/lib/catalog";
 import { dateTime, money } from "@/lib/format";
 import { Chip } from "@/components/ui";
@@ -17,22 +20,28 @@ export const dynamic = "force-dynamic";
 
 const TABS = [
   ["shelters", "Приюты"],
+  ["clinics", "Клиники"],
+  ["bookings", "Записи"],
   ["requests", "Запросы"],
   ["funds", "Отчёты сборов"],
   ["complaints", "Жалобы"],
+  ["users", "Пользователи"],
   ["log", "Журнал"],
 ] as const;
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; reveal?: string }> }) {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; reveal?: string; kind?: string; q?: string; role?: string }> }) {
   const u = await requireStaff();
-  const { tab = "shelters", reveal } = await searchParams;
-  const [pendingShelters, pendingReq, uncheckedReports, newComplaints] = await Promise.all([
+  const { tab = "shelters", reveal, kind, q, role } = await searchParams;
+  const [pendingShelters, pendingReq, uncheckedReports, newComplaints, locked, clinicQueue, newBookings] = await Promise.all([
     db.shelter.count({ where: { status: "pending" } }),
     db.helpRequest.count({ where: { status: "moderation" } }),
     db.fundReport.count({ where: { checked: false } }),
     db.complaint.count({ where: { status: "new" } }),
+    db.user.count({ where: { lockedUntil: { gt: new Date() } } }),
+    Promise.all([db.clinic.count({ where: { status: "pending" } }), db.clinicReview.count({ where: { status: "moderation" } })]).then(([a, b]) => a + b),
+    db.booking.count({ where: { status: "new" } }),
   ]);
-  const badge: Record<string, number> = { shelters: pendingShelters, requests: pendingReq, funds: uncheckedReports, complaints: newComplaints };
+  const badge: Record<string, number> = { shelters: pendingShelters, clinics: clinicQueue, bookings: newBookings, requests: pendingReq, funds: uncheckedReports, complaints: newComplaints, users: locked };
 
   return (
     <div className="container-x pt-10">
@@ -53,10 +62,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       </nav>
       <div className="py-8">
         {tab === "shelters" && <Shelters reveal={reveal} user={u} />}
+        {tab === "clinics" && <Clinics />}
+        {tab === "bookings" && <Bookings reveal={reveal} user={u} kind={kind} />}
         {tab === "requests" && <Requests />}
         {tab === "funds" && <Funds />}
         {tab === "complaints" && <Complaints />}
-        {tab === "log" && <Log />}
+        {tab === "users" && <UsersTab me={u} q={q} role={role} />}
+        {tab === "log" && <Log kind={kind} q={q} />}
       </div>
     </div>
   );
@@ -105,6 +117,129 @@ async function Shelters({ reveal, user }: { reveal?: string; user: Awaited<Retur
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+async function Clinics() {
+  const [list, reviews] = await Promise.all([
+    db.clinic.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { reviews: true } } } }),
+    db.clinicReview.findMany({ where: { status: "moderation" }, include: { clinic: true }, orderBy: { createdAt: "desc" } }),
+  ]);
+  list.sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
+  return (
+    <div className="grid gap-8">
+      {reviews.length > 0 && (
+        <section>
+          <p className="eyebrow mb-3 text-clay">Отзывы на модерации · {reviews.length}</p>
+          <div className="grid gap-3">
+            {reviews.map((r) => (
+              <div key={r.id} className="card flex flex-wrap items-start justify-between gap-4 p-5 ring-2 ring-clay">
+                <div className="min-w-0 max-w-2xl">
+                  <p className="text-[13px] text-ink-500"><b className="text-ink">{r.clinic.name}</b> · {r.name} · {"★".repeat(r.rating)}{"☆".repeat(5 - r.rating)} {r.visited && <Chip tone="pine">Подтверждённый визит</Chip>}</p>
+                  <p className="mt-1.5 text-[14.5px] text-ink-700">{r.text}</p>
+                  <p className="mt-1 text-[12px] text-ink-400">{dateTime(r.createdAt)} · критику не удаляем, отклоняем только оскорбления, рекламу и личные данные</p>
+                </div>
+                <div className="flex gap-2">
+                  {(["approve", "reject"] as const).map((d) => (
+                    <form key={d} action={moderateReview}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value={d} />
+                      <button className={d === "approve" ? "btn-dark !px-4 !py-2 !text-[13px]" : "btn-ghost !px-4 !py-2 !text-[13px]"}>{d === "approve" ? "Опубликовать" : "Отклонить"}</button>
+                    </form>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="grid gap-4">
+        {list.map((c) => (
+          <div key={c.id} className={clsx("card grid gap-5 p-6 lg:grid-cols-[1.2fr_1.6fr_auto]", c.status === "pending" && "ring-2 ring-clay")}>
+            <div>
+              <div className="flex flex-wrap gap-2">
+                <Chip tone={c.status === "published" ? "pine" : c.status === "pending" ? "clay" : "ink"}>{c.status === "published" ? "Опубликована" : c.status === "pending" ? "Новая заявка" : "Скрыта"}</Chip>
+                {c.allDay && <Chip tone="brass">24/7</Chip>}
+              </div>
+              <Link href={c.status === "published" ? `/vets/${c.slug}` : "#"} className="font-display mt-3 block text-[28px] leading-tight font-semibold text-pine">{c.name}</Link>
+              <p className="text-[13px] text-ink-500">{CITIES[c.city]}, {c.address} · {c.phone}</p>
+              <p className="text-[12.5px] text-ink-400">Лицензия {c.license ?? "не указана"} · отзывов {c._count.reviews} · скидка приютам {c.shelterOff}%</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {CLINIC_TRUST.map((t) => (
+                <form key={t.key} action={toggleClinicCheck}>
+                  <input type="hidden" name="id" value={c.id} /><input type="hidden" name="key" value={t.key} />
+                  <button className={clsx("flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-[13px] font-semibold ring-1 transition", c[t.key] ? "bg-brass-50 text-brass-700 ring-brass-300" : "bg-ivory text-ink-500 ring-ink/10 hover:ring-ink/30")}>
+                    <span className={clsx("grid size-5 shrink-0 place-items-center rounded-full", c[t.key] ? "bg-brass text-paper" : "ring-1 ring-ink/20")}>{c[t.key] && <Check className="size-3" />}</span>{t.title}
+                  </button>
+                </form>
+              ))}
+            </div>
+            <div className="flex flex-row items-center gap-2 lg:flex-col lg:items-stretch">
+              <p className="text-center font-display text-[30px] font-semibold text-brass">{clinicLevel(c)}/4</p>
+              {(["published", "hidden"] as const).filter((x) => x !== c.status).map((st) => (
+                <form key={st} action={setClinicStatus}>
+                  <input type="hidden" name="id" value={c.id} /><input type="hidden" name="status" value={st} />
+                  <button className={st === "published" ? "btn-dark !w-full !px-4 !py-2.5 !text-[13px]" : "btn-ghost !w-full !px-4 !py-2.5 !text-[13px]"}>{st === "published" ? "Опубликовать" : "Скрыть"}</button>
+                </form>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+async function Bookings({ reveal, user, kind }: { reveal?: string; user: Awaited<ReturnType<typeof requireStaff>>; kind?: string }) {
+  const k = kind && ["vet", "event", "job"].includes(kind) ? kind : undefined;
+  const list = await db.booking.findMany({ where: k ? { kind: k } : {}, orderBy: { createdAt: "desc" }, take: 100 });
+  const clinics = Object.fromEntries((await db.clinic.findMany({ select: { slug: true, name: true } })).map((c) => [c.slug, c.name]));
+  const revealed = reveal ? list.find((b) => b.id === reveal) : null;
+  if (revealed) await audit(user, "Открыла контакт записи", revealed.code);
+  const title = (b: (typeof list)[number]) => b.kind === "vet" ? clinics[b.target] ?? b.target : b.kind === "event" ? eventBySlug(b.target)?.title ?? b.target : jobBySlug(b.target)?.title ?? b.target;
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap gap-1.5">
+        {[["", "Все"], ["vet", "Ветеринар"], ["event", "События"], ["job", "Вакансии"]].map(([v, l]) => (
+          <Link key={v} href={`/admin?tab=bookings${v ? `&kind=${v}` : ""}`} className={clsx("chip", (k ?? "") === v ? "bg-pine text-ivory" : "bg-paper text-ink-700 ring-1 ring-ink/10")}>{l}</Link>
+        ))}
+      </div>
+      <p className="mb-4 text-[13px] text-ink-500">В рабочей версии клиника и организатор видят только свои записи в своём кабинете. Здесь модератор видит все, чтобы помочь при споре.</p>
+      <div className="grid gap-3">
+        {list.map((b) => (
+          <div key={b.id} className={clsx("card grid gap-4 p-5 lg:grid-cols-[1.4fr_1fr_auto]", b.status === "new" && "ring-2 ring-clay")}>
+            <div className="min-w-0">
+              <p className="text-[12px] text-ink-400"><span className="font-mono font-bold text-ink-700">{b.code}</span> · {BOOKING_KIND[b.kind]?.label} · {dateTime(b.createdAt)}</p>
+              <p className="mt-1 text-[16px] font-bold text-pine">{title(b)}</p>
+              <p className="text-[13px] text-ink-700">
+                {b.kind === "vet" && <>{b.petName} ({CLINIC_SPECIES[b.species ?? ""]?.short}) · {SERVICES[b.service ?? ""]?.label} · <b>{b.date ? dateTime(b.date) : ""}</b></>}
+                {b.kind === "event" && <>{b.people} чел. · {b.service === "participant" ? `участник: ${b.petName}` : b.service === "volunteer" ? "волонтёр" : "зритель"}</>}
+                {b.kind === "job" && <span className="line-clamp-2">{b.note}</span>}
+              </p>
+              {b.kind !== "job" && b.note && <p className="text-[12.5px] text-ink-500">{b.note}</p>}
+            </div>
+            <div className="text-[13px]">
+              <p>{b.name}: {revealed?.id === b.id ? <b>{decrypt(b.contactEnc)}</b> : <>{mask(decrypt(b.contactEnc))} <Link href={`/admin?tab=bookings&reveal=${b.id}${k ? `&kind=${k}` : ""}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}</p>
+              <p className="mt-1"><Chip tone={b.status === "new" ? "clay" : b.status === "cancelled" ? "ink" : "pine"}>{BOOKING_STATUS[b.status]?.label}</Chip></p>
+              {b.reply && <p className="mt-1 text-[12.5px] text-ink-500">Ответ: {b.reply}</p>}
+            </div>
+            <form action={setBookingStatus} className="flex flex-wrap items-center gap-2 lg:w-[260px] lg:flex-col lg:items-stretch">
+              <input type="hidden" name="id" value={b.id} />
+              <input name="reply" className="field !py-2 !text-[13px]" placeholder="Ответ человеку (необязательно)" maxLength={300} />
+              <div className="flex gap-1.5">
+                <select name="status" defaultValue={b.status === "new" ? "confirmed" : b.status} className="field !py-2 !text-[13px]" aria-label="Статус">
+                  <option value="confirmed">Подтвердить</option>
+                  <option value="done">Состоялось</option>
+                  <option value="cancelled">Отменить</option>
+                  <option value="new">Вернуть в новые</option>
+                </select>
+                <button className="rounded-full bg-pine px-4 py-2 text-[12.5px] font-bold text-ivory">Сохранить</button>
+              </div>
+            </form>
+          </div>
+        ))}
+        {list.length === 0 && <p className="text-ink-500">Пока нет записей.</p>}
+      </div>
     </div>
   );
 }
@@ -187,16 +322,126 @@ async function Complaints() {
   );
 }
 
-async function Log() {
-  const list = await db.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
+const KINDS = [
+  ["", "Всё"],
+  ["action", "Работа команды"],
+  ["auth", "Входы"],
+  ["security", "Безопасность"],
+  ["account", "Аккаунты"],
+] as const;
+const KIND_TONE: Record<string, string> = { action: "bg-pine-50 text-pine", auth: "bg-ink/[0.05] text-ink-700", security: "bg-clay-50 text-clay-700", account: "bg-brass-50 text-brass-700" };
+
+async function Log({ kind, q }: { kind?: string; q?: string }) {
+  const k = KINDS.some(([v]) => v === kind) ? kind : "";
+  const where = {
+    ...(k ? { kind: k } : {}),
+    ...(q ? { OR: [{ userName: { contains: q } }, { action: { contains: q } }, { target: { contains: q } }] } : {}),
+  };
+  const since24 = new Date(Date.now() - 86_400_000);
+  const [list, total, fails, locks, logins] = await Promise.all([
+    db.auditLog.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 }),
+    db.auditLog.count({ where }),
+    db.auditLog.count({ where: { kind: "auth", action: { startsWith: "Неверный пароль" }, createdAt: { gt: since24 } } }),
+    db.auditLog.count({ where: { kind: "security", action: { startsWith: "Вход заблокирован" }, createdAt: { gt: since24 } } }),
+    db.auditLog.count({ where: { kind: "auth", action: "Вход в аккаунт", createdAt: { gt: since24 } } }),
+  ]);
   return (
-    <ul className="card divide-y divide-ink/5 p-2">
-      {list.map((l) => (
-        <li key={l.id} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-[14px]">
-          <span><b>{l.userName}</b> · {l.action}{l.target && <span className="text-ink-500"> — {l.target}</span>}</span>
-          <span className="text-[12.5px] text-ink-400">{dateTime(l.createdAt)}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="grid gap-5">
+      <div className="grid grid-cols-3 gap-3">
+        {[[logins, "входов за сутки"], [fails, "неверных паролей за сутки"], [locks, "блокировок за сутки"]].map(([v, l]) => (
+          <div key={l} className="card p-4"><p className={clsx("font-display text-[30px] leading-none font-semibold", l === "блокировок за сутки" && Number(v) > 0 ? "text-clay" : "text-pine")}>{v}</p><p className="mt-1 text-[12px] text-ink-500">{l}</p></div>
+        ))}
+      </div>
+      <form className="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="tab" value="log" />
+        {KINDS.map(([v, l]) => (
+          <Link key={v} href={`/admin?tab=log${v ? `&kind=${v}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`} className={clsx("chip ring-1", k === v ? "bg-pine text-ivory ring-pine" : "bg-paper text-ink-700 ring-ink/10 hover:ring-clay")}>{l}</Link>
+        ))}
+        {k && <input type="hidden" name="kind" value={k} />}
+        <label className="relative ml-auto min-w-[220px] flex-1 sm:flex-none">
+          <Search className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-400" />
+          <input name="q" defaultValue={q} placeholder="Кто, что, e-mail" className="field !py-2.5 !pl-10" />
+        </label>
+      </form>
+      <p className="text-[12.5px] text-ink-400">Найдено: {total}{total > 200 && ", показаны последние 200"}. IP хранится без последнего блока, пароли и контакты в журнал не попадают.</p>
+      <ul className="card divide-y divide-ink/5 p-2">
+        {list.map((l) => (
+          <li key={l.id} className="grid gap-1 px-4 py-3 text-[14px] sm:grid-cols-[110px_1fr_auto] sm:items-center sm:gap-4">
+            <span className={clsx("w-fit rounded-full px-2.5 py-1 text-[11px] font-bold", KIND_TONE[l.kind] ?? KIND_TONE.action)}>{KINDS.find(([v]) => v === l.kind)?.[1] ?? l.kind}</span>
+            <span><b>{l.userName}</b> · {l.action}{l.target && <span className="text-ink-500"> — {l.target}</span>}</span>
+            <span className="text-[12.5px] whitespace-nowrap text-ink-400">{dateTime(l.createdAt)}{l.ipMask && ` · ${l.ipMask}`}</span>
+          </li>
+        ))}
+        {list.length === 0 && <li className="px-4 py-8 text-center text-ink-500">Ничего не найдено</li>}
+      </ul>
+    </div>
+  );
+}
+
+async function UsersTab({ me, q, role }: { me: Awaited<ReturnType<typeof requireStaff>>; q?: string; role?: string }) {
+  const where = {
+    ...(role && ROLE_LABEL[role] ? { role } : {}),
+    ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q } }] } : {}),
+  };
+  const [users, shelters, counts] = await Promise.all([
+    db.user.findMany({ where, include: { shelter: true, _count: { select: { sessions: true, applications: true, pledges: true, donations: true, signups: true } } }, orderBy: [{ role: "asc" }, { createdAt: "desc" }], take: 200 }),
+    db.shelter.findMany({ where: { status: { not: "hidden" } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.user.groupBy({ by: ["role"], _count: true }),
+  ]);
+  const now = new Date();
+  const owner = me.role === "owner";
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href="/admin?tab=users" className={clsx("chip ring-1", !role ? "bg-pine text-ivory ring-pine" : "bg-paper text-ink-700 ring-ink/10")}>Все · {counts.reduce((a, c) => a + c._count, 0)}</Link>
+        {counts.map((c) => (
+          <Link key={c.role} href={`/admin?tab=users&role=${c.role}`} className={clsx("chip ring-1", role === c.role ? "bg-pine text-ivory ring-pine" : "bg-paper text-ink-700 ring-ink/10 hover:ring-clay")}>{ROLE_LABEL[c.role] ?? c.role} · {c._count}</Link>
+        ))}
+        <form className="relative ml-auto min-w-[220px] flex-1 sm:flex-none">
+          <input type="hidden" name="tab" value="users" />
+          {role && <input type="hidden" name="role" value={role} />}
+          <Search className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-400" />
+          <input name="q" defaultValue={q} placeholder="Имя или e-mail" className="field !py-2.5 !pl-10" />
+        </form>
+      </div>
+      {owner && (
+        <div>
+          <p className="eyebrow mb-2 text-clay">Новый аккаунт команды или приюта</p>
+          <CreateUser shelters={shelters} />
+        </div>
+      )}
+      <ul className="grid gap-3">
+        {users.map((x) => {
+          const isLocked = x.lockedUntil && x.lockedUntil > now;
+          const acts = x._count.applications + x._count.pledges + x._count.donations + x._count.signups;
+          return (
+            <li key={x.id} className={clsx("card grid gap-3 p-5 lg:grid-cols-[1.3fr_1fr_auto] lg:items-center", !x.active && "opacity-60", isLocked && "ring-2 ring-clay")}>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <b className="text-[15px]">{x.name}</b>
+                  <Chip tone={x.role === "member" ? "ink" : x.role === "shelter" ? "brass" : "pine"} className="!text-[11px]">{ROLE_LABEL[x.role] ?? x.role}</Chip>
+                  {!x.active && <Chip tone="clay" className="!text-[11px]">доступ отключён</Chip>}
+                  {isLocked && <Chip tone="clay" className="!text-[11px]"><Lock className="size-3" /> заблокирован до {dateTime(x.lockedUntil!)}</Chip>}
+                </div>
+                <p className="mt-1 text-[13px] text-ink-500">{x.email}{x.shelter && ` · ${x.shelter.name}`}</p>
+              </div>
+              <p className="text-[12.5px] leading-relaxed text-ink-500">
+                Последний вход: {x.lastLoginAt ? dateTime(x.lastLoginAt) : "ещё не входил"}<br />
+                Устройств: {x._count.sessions}{x.role === "member" && ` · дел на платформе: ${acts}`}{x.failedLogins > 0 && ` · неверных паролей подряд: ${x.failedLogins}`}
+              </p>
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-2 lg:justify-end">
+                {isLocked && <form action={unlockUser}><input type="hidden" name="id" value={x.id} /><button className="text-[12.5px] font-semibold text-pine hover:text-clay">Снять блокировку</button></form>}
+                {x.id !== me.id && (owner || x.role === "member") && <ResetPassword id={x.id} />}
+                {owner && x.id !== me.id && (
+                  <form action={setUserActive}><input type="hidden" name="id" value={x.id} /><input type="hidden" name="active" value={x.active ? "0" : "1"} /><button className="text-[12.5px] font-semibold text-ink-500 hover:text-clay">{x.active ? "Отключить доступ" : "Вернуть доступ"}</button></form>
+                )}
+                {x.id === me.id && <span className="text-[12.5px] text-ink-400">это вы</span>}
+              </div>
+            </li>
+          );
+        })}
+        {users.length === 0 && <li className="card p-8 text-center text-ink-500">Никого не нашли</li>}
+      </ul>
+    </div>
   );
 }

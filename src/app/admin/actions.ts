@@ -1,7 +1,12 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { audit, requireStaff } from "@/lib/auth";
+import { z } from "zod";
+import { audit, logEvent, requireStaff } from "@/lib/auth";
+import { hashPassword } from "@/lib/password";
+import { tempPassword } from "@/lib/validators";
+import { ROLE_LABEL } from "@/lib/roles";
+import type { FormState } from "@/app/actions";
 
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 
@@ -51,5 +56,104 @@ export async function closeComplaint(fd: FormData) {
   const u = await requireStaff();
   const c = await db.complaint.update({ where: { id: s(fd, "id") }, data: { status: "checked" } });
   await audit(u, "Проверила жалобу", c.target);
+  revalidatePath("/admin");
+}
+
+/* ——— пользователи ———
+   модератор: видит всех, снимает блокировку, сбрасывает пароль участникам («забыли пароль»)
+   владелец: всё это для любых аккаунтов, плюс создаёт аккаунты команды и приютов, отключает доступ */
+export async function unlockUser(fd: FormData) {
+  const u = await requireStaff();
+  const t = await db.user.update({ where: { id: s(fd, "id") }, data: { lockedUntil: null, failedLogins: 0 } });
+  await logEvent("security", u, "Сняла блокировку входа", t.email);
+  revalidatePath("/admin");
+}
+
+export async function setUserActive(fd: FormData) {
+  const u = await requireStaff();
+  if (u.role !== "owner") return;
+  const id = s(fd, "id");
+  if (id === u.id) return;
+  const active = s(fd, "active") === "1";
+  const t = await db.user.update({ where: { id }, data: { active } });
+  if (!active) await db.session.deleteMany({ where: { userId: id } });
+  await logEvent("security", u, active ? "Вернула доступ" : "Отключила доступ и завершила все сеансы", t.email);
+  revalidatePath("/admin");
+}
+
+export async function resetUserPassword(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireStaff();
+  const t = await db.user.findUnique({ where: { id: s(fd, "id") } });
+  if (!t || t.id === u.id) return { error: "Свой пароль меняйте в профиле" };
+  if (u.role !== "owner" && t.role !== "member") return { error: "Пароль команды и приютов сбрасывает только владелец" };
+  const pw = tempPassword();
+  await db.user.update({ where: { id: t.id }, data: { passwordHash: hashPassword(pw), passwordAt: new Date(), failedLogins: 0, lockedUntil: null } });
+  await db.session.deleteMany({ where: { userId: t.id } });
+  await logEvent("security", u, "Выдала временный пароль и завершила сеансы", t.email);
+  revalidatePath("/admin");
+  return { ok: true, message: pw };
+}
+
+const NewUser = z.object({
+  name: z.string().trim().min(2, "Имя").max(60),
+  email: z.string().trim().toLowerCase().email("Проверьте e-mail"),
+  role: z.enum(["moderator", "shelter"]),
+  shelterId: z.string().optional(),
+});
+export async function createUser(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireStaff();
+  if (u.role !== "owner") return { error: "Аккаунты команды создаёт только владелец" };
+  const r = NewUser.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: r.error.issues[0]?.message };
+  if (r.data.role === "shelter" && !r.data.shelterId) return { error: "Выберите приют" };
+  if (await db.user.findUnique({ where: { email: r.data.email } })) return { error: "Такой e-mail уже есть" };
+  const pw = tempPassword();
+  const t = await db.user.create({ data: { name: r.data.name, email: r.data.email, role: r.data.role, shelterId: r.data.role === "shelter" ? r.data.shelterId : null, passwordHash: hashPassword(pw) } });
+  await logEvent("account", u, `Создала аккаунт: ${ROLE_LABEL[t.role]}`, t.email);
+  revalidatePath("/admin");
+  return { ok: true, message: pw, code: t.email };
+}
+
+/* ——— Ветклиники ——— */
+const CLINIC_KEYS = ["checkLicense", "checkVisit", "checkPrices", "checkReviews"] as const;
+export async function toggleClinicCheck(fd: FormData) {
+  const u = await requireStaff();
+  const key = s(fd, "key") as (typeof CLINIC_KEYS)[number];
+  if (!CLINIC_KEYS.includes(key)) return;
+  const c = await db.clinic.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  await db.clinic.update({ where: { id: c.id }, data: { [key]: !c[key], verifiedAt: new Date() } });
+  await audit(u, `${c[key] ? "Сняла" : "Подтвердила"} проверку клиники «${key}»`, c.name);
+  revalidatePath("/", "layout");
+}
+
+export async function setClinicStatus(fd: FormData) {
+  const u = await requireStaff();
+  const status = s(fd, "status");
+  if (!["pending", "published", "hidden"].includes(status)) return;
+  const c = await db.clinic.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  if (status === "published" && !c.license) return; // без лицензии клинику не публикуем
+  await db.clinic.update({ where: { id: c.id }, data: { status, ...(status === "published" ? { checkLicense: true, verifiedAt: new Date() } : {}) } });
+  await audit(u, status === "published" ? "Опубликовала клинику" : "Скрыла клинику", c.name);
+  revalidatePath("/", "layout");
+}
+
+export async function moderateReview(fd: FormData) {
+  const u = await requireStaff();
+  const ok = s(fd, "decision") === "approve";
+  const r = await db.clinicReview.update({ where: { id: s(fd, "id") }, data: { status: ok ? "published" : "rejected" }, include: { clinic: true } });
+  await audit(u, ok ? "Опубликовала отзыв" : "Отклонила отзыв", `${r.clinic.name}: ${r.name}, ${r.rating}★`);
+  revalidatePath("/", "layout");
+}
+
+const BookingStatus = z.object({ id: z.string().min(1), status: z.enum(["new", "confirmed", "done", "cancelled"]), reply: z.string().trim().max(300).optional() });
+export async function setBookingStatus(fd: FormData) {
+  const u = await requireStaff();
+  const r = BookingStatus.safeParse({ id: fd.get("id"), status: fd.get("status"), reply: fd.get("reply") || undefined });
+  if (!r.success) {
+    console.error("setBookingStatus: bad input", [...fd.keys()], r.error.issues[0]?.message);
+    return;
+  }
+  const b = await db.booking.update({ where: { id: r.data.id }, data: { status: r.data.status, ...(r.data.reply ? { reply: r.data.reply } : {}) } });
+  await audit(u, `Запись ${b.code}: ${r.data.status}`, b.target);
   revalidatePath("/admin");
 }

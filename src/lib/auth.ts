@@ -4,35 +4,113 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createHash, randomBytes } from "node:crypto";
 import { db } from "./db";
-import { verifyPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
 import { isStaff } from "./roles";
 
 export const SESSION_COOKIE = "pc_session";
-const HOURS = 3600_000;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+/** Команда работает с личными данными — короткая сессия. Участники — две недели. */
+const ttlFor = (role: string) => (role === "member" ? 14 * DAY : 12 * HOUR);
+/** После 5 неверных паролей подряд вход закрывается на 15 минут */
+export const MAX_FAILS = 5;
+const LOCK = 15 * MIN;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-export type CurrentUser = { id: string; name: string; email: string; role: string; shelterId: string | null };
+export type CurrentUser = { id: string; name: string; email: string; role: string; shelterId: string | null; sessionId: string };
+
+/* ——— устройство и адрес: только для журнала, IP без последнего блока ——— */
+export async function clientInfo() {
+  const h = await headers();
+  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "";
+  const ipMask = ip.includes(".") ? ip.split(".").slice(0, 3).join(".") + ".•" : ip.includes(":") ? ip.split(":").slice(0, 3).join(":") + ":•" : "локально";
+  const ua = h.get("user-agent") ?? "";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /YaBrowser/.test(ua) ? "Яндекс Браузер" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Браузер";
+  const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
+  return { ip, ipMask, device: os ? `${browser} · ${os}` : browser };
+}
+
+export const maskEmail = (e: string) => e.replace(/^(.{2})[^@]*(@.*)$/, "$1•••$2");
+
+/** Запись в журнал. kind: action — работа команды, auth — входы, security — блокировки и пароли, account — регистрация и удаление */
+export async function logEvent(kind: "action" | "auth" | "security" | "account", who: { id?: string | null; name: string }, action: string, target?: string | null) {
+  const { ipMask } = await clientInfo();
+  await db.auditLog.create({ data: { kind, userId: who.id ?? null, userName: who.name, action, target: target ?? null, ipMask } });
+}
+export async function audit(user: CurrentUser, action: string, target?: string) {
+  await logEvent("action", user, action, target);
+}
 
 export const currentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const s = await db.session.findUnique({ where: { id: sha(token) }, include: { user: true } });
+  const id = sha(token);
+  const s = await db.session.findUnique({ where: { id }, include: { user: true } });
   if (!s || s.expiresAt < new Date() || !s.user.active) return null;
-  const { id, name, email, role, shelterId } = s.user;
-  return { id, name, email, role, shelterId };
+  // отметка «был в сети» не чаще раза в 5 минут, чтобы не писать в базу на каждый клик
+  if (Date.now() - s.lastSeenAt.getTime() > 5 * MIN) await db.session.update({ where: { id }, data: { lastSeenAt: new Date() } }).catch(() => {});
+  const { name, email, role, shelterId } = s.user;
+  return { id: s.user.id, name, email, role, shelterId, sessionId: id };
 });
 
-export async function signIn(email: string, password: string) {
-  const user = await db.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  // хеш считается и для несуществующего e-mail, чтобы по времени ответа нельзя было угадать адреса
-  const ok = verifyPassword(password, user?.passwordHash ?? "scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA");
-  if (!user || !ok || !user.active) return null;
+async function startSession(user: { id: string; role: string }) {
   const token = randomBytes(32).toString("base64url");
-  const ttl = 12 * HOURS;
-  await db.session.create({ data: { id: sha(token), userId: user.id, expiresAt: new Date(Date.now() + ttl) } });
-  await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+  const ttl = ttlFor(user.role);
+  const { device, ipMask } = await clientInfo();
+  await db.session.create({ data: { id: sha(token), userId: user.id, expiresAt: new Date(Date.now() + ttl), device, ipMask } });
   (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: await isHttps(), path: "/", maxAge: ttl / 1000 });
-  return user;
+  // заодно чистим давно истёкшие сессии этого человека
+  await db.session.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } });
+}
+
+const DUMMY = "scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA";
+export type SignInResult = { user: { id: string; role: string; name: string } } | { error: string };
+
+export async function signIn(emailRaw: string, password: string): Promise<SignInResult> {
+  const email = emailRaw.trim().toLowerCase();
+  const user = await db.user.findUnique({ where: { email } });
+  // хеш считается и для несуществующего e-mail, чтобы по времени ответа нельзя было угадать адреса
+  const ok = verifyPassword(password, user?.passwordHash ?? DUMMY);
+  const generic = { error: "Неверный e-mail или пароль" };
+  if (!user) {
+    await logEvent("auth", { name: maskEmail(email) || "—" }, "Попытка входа: такого e-mail нет");
+    return generic;
+  }
+  if (!user.active) {
+    await logEvent("security", user, "Попытка входа в отключённый аккаунт");
+    return generic;
+  }
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    const min = Math.ceil((user.lockedUntil.getTime() - Date.now()) / MIN);
+    await logEvent("security", user, "Попытка входа во время блокировки");
+    return { error: `Слишком много неверных попыток. Вход откроется через ${min} мин.` };
+  }
+  if (!ok) {
+    const fails = user.failedLogins + 1;
+    if (fails >= MAX_FAILS) {
+      await db.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK) } });
+      await logEvent("security", user, `Вход заблокирован на 15 минут после ${MAX_FAILS} неверных паролей`);
+      return { error: "Слишком много неверных попыток. Вход закрыт на 15 минут." };
+    }
+    await db.user.update({ where: { id: user.id }, data: { failedLogins: fails } });
+    await logEvent("auth", user, `Неверный пароль (${fails} из ${MAX_FAILS})`);
+    return generic;
+  }
+  await db.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() } });
+  await startSession(user);
+  await logEvent("auth", user, "Вход в аккаунт", (await clientInfo()).device);
+  return { user };
+}
+
+export async function register(data: { name: string; email: string; password: string; city?: string | null }) {
+  const email = data.email.trim().toLowerCase();
+  const exists = await db.user.findUnique({ where: { email } });
+  if (exists) return { error: "Этот e-mail уже зарегистрирован. Войдите или попросите модератора сбросить пароль." };
+  const user = await db.user.create({ data: { email, name: data.name.trim(), role: "member", city: data.city || null, passwordHash: hashPassword(data.password) } });
+  await logEvent("account", user, "Регистрация участника");
+  await startSession(user);
+  return { user };
 }
 
 async function isHttps() {
@@ -45,10 +123,18 @@ async function isHttps() {
 }
 
 export async function signOut() {
+  const u = await currentUser();
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) await db.session.deleteMany({ where: { id: sha(token) } });
   jar.delete(SESSION_COOKIE);
+  if (u) await logEvent("auth", u, "Выход из аккаунта");
+}
+
+export async function requireUser(next = "/me") {
+  const u = await currentUser();
+  if (!u) redirect(`/login?next=${encodeURIComponent(next)}`);
+  return u;
 }
 
 export async function requireStaff() {
@@ -57,12 +143,14 @@ export async function requireStaff() {
   return u;
 }
 
+export async function requireOwner() {
+  const u = await currentUser();
+  if (!u || u.role !== "owner") redirect("/admin");
+  return u;
+}
+
 export async function requireShelter() {
   const u = await currentUser();
   if (!u || u.role !== "shelter" || !u.shelterId) redirect("/login");
   return u as CurrentUser & { shelterId: string };
-}
-
-export async function audit(user: CurrentUser, action: string, target?: string) {
-  await db.auditLog.create({ data: { userName: user.name, action, target } });
 }

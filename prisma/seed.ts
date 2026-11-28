@@ -15,6 +15,8 @@ if (existsSync(".env")) {
   }
 }
 
+import { CLINICS, CLINIC_REVIEWS } from "./clinics";
+
 const db = new PrismaClient();
 const hash = (pw: string) => {
   const salt = randomBytes(16);
@@ -125,10 +127,14 @@ async function main() {
   const ifEmpty = process.argv.includes("--if-empty");
   if (ifEmpty && (await db.shelter.count()) > 0) {
     console.log("База уже с данными — демо-данные не загружаются");
+    await ensureClinics();
+    await ensureDemoMember();
     return;
   }
   // очищаем в порядке зависимостей
   await db.auditLog.deleteMany();
+  await db.booking.deleteMany();
+  await db.clinic.deleteMany();
   await db.session.deleteMany();
   await db.user.deleteMany();
   await db.complaint.deleteMany();
@@ -267,7 +273,73 @@ async function main() {
   await db.complaint.create({ data: { target: "request:demo", reason: "Подозрение на повторный сбор", details: "Похожий сбор видел в Instagram месяц назад", status: "new" } });
   await db.auditLog.create({ data: { userName: "Модератор Асель", action: "Проверила выезд в приют", target: "Тёплый нос" } });
 
+  await ensureClinics();
+  await ensureDemoMember();
   console.log(`✓ ${SHELTERS.length} приютов, ${PETS.length} животных, ${REQ.length} запросов, ${FUND.length} сборов, ${OPP.length} волонтёрских задач`);
+}
+
+/** Ветклиники с отзывами. Добавляются и в уже заполненную базу, если клиник там ещё нет. */
+async function ensureClinics() {
+  if ((await db.clinic.count()) > 0) return;
+  for (const c of CLINICS) {
+    const { flags, services, species, equipment, doctors, hours, payment, languages, pending, ...data } = c as (typeof CLINICS)[number] & { pending?: boolean };
+    const clinic = await db.clinic.create({
+      data: {
+        ...data,
+        hours: J(hours), species: J(species), equipment: J(equipment), doctors: J(doctors), payment: J(payment), languages: J(languages),
+        services: J(Object.entries(services).map(([key, price]) => ({ key, price }))),
+        checkLicense: !!flags[0], checkVisit: !!flags[1], checkPrices: !!flags[2], checkReviews: !!flags[3],
+        verifiedAt: pending ? null : daysAgo(20 + (data.founded % 40)),
+        status: pending ? "pending" : "published",
+        createdAt: daysAgo(pending ? 2 : 200),
+      },
+    });
+    for (const r of CLINIC_REVIEWS[c.slug] ?? []) {
+      await db.clinicReview.create({ data: { clinicId: clinic.id, name: r.name, rating: r.rating, care: r.care, clarity: r.clarity, text: r.text, visited: r.visited, reply: r.reply, status: "published", createdAt: daysAgo(r.days) } });
+    }
+  }
+  const a = await db.clinic.findUnique({ where: { slug: "zhanuar-med" } });
+  if (a) {
+    await db.clinicReview.create({ data: { clinicId: a.id, name: "Гость", rating: 2, text: "Долго ждали в коридоре, хотя были записаны.", status: "moderation", createdAt: daysAgo(0) } });
+    await db.booking.createMany({
+      data: [
+        { code: "VT-DEMO-01", kind: "vet", target: "zhanuar-med", name: "Дана", contactEnc: enc("+7 701 000 00 01"), channel: "whatsapp", petName: "Бублик", species: "dog", service: "vaccine", date: inDays(2), slot: "11:00", status: "confirmed", reply: "Ждём вас, возьмите ветпаспорт.", createdAt: daysAgo(1) },
+        { code: "VT-DEMO-02", kind: "vet", target: "aibolit-24", name: "Олег", contactEnc: enc("+7 702 000 00 02"), petName: "Муся", species: "cat", service: "sterCat", date: inDays(4), slot: "10:00", status: "new", createdAt: daysAgo(0) },
+      ],
+    });
+  }
+  console.log(`✓ ${CLINICS.length} ветклиник с отзывами`);
+}
+
+/** Демо-участник с историей помощи. Добавляется и в уже заполненную базу, если его там нет (для обновления онлайн-версии). */
+async function ensureDemoMember() {
+  if (process.env.DEMO_MODE !== "1" && process.env.DEMO_MODE !== undefined) return;
+  const email = "member@petcare.kz";
+  if (await db.user.findUnique({ where: { email } })) return;
+  const demo = process.env.DEMO_PASSWORD ?? "PetCare-Demo-2026";
+  const m = await db.user.create({ data: { email, name: "Дана Сейткали", role: "member", city: "almaty", passwordHash: hash(demo), createdAt: daysAgo(40), lastLoginAt: daysAgo(1) } });
+  // её история: анкета, обещание помощи, пожертвование, запись волонтёром
+  await db.application.updateMany({ where: { code: "AD-DEMO-02", userId: null }, data: { userId: m.id } });
+  const pl = await db.pledge.findFirst({ where: { userId: null, status: "received" }, orderBy: { createdAt: "asc" } });
+  if (pl) await db.pledge.update({ where: { id: pl.id }, data: { userId: m.id } });
+  const dn = await db.donation.findFirst({ where: { userId: null, amount: { gte: 5000 } }, orderBy: { createdAt: "asc" } });
+  if (dn) await db.donation.update({ where: { id: dn.id }, data: { userId: m.id, name: "Дана" } });
+  const op = await db.opportunity.findFirst({ where: { status: "open" }, orderBy: { createdAt: "asc" } });
+  if (op) {
+    await db.signup.create({ data: { code: "VL-DEMO-01", userId: m.id, opportunityId: op.id, name: "Дана", contactEnc: enc("@dana_helps"), skills: "[\"photo\"]", status: "confirmed", createdAt: daysAgo(6) } });
+    await db.opportunity.update({ where: { id: op.id }, data: { taken: { increment: 1 } } });
+  }
+  await db.booking.updateMany({ where: { code: { in: ["VT-DEMO-01", "EV-DEMO-01"] }, userId: null }, data: { userId: m.id } });
+  const pets = await db.pet.findMany({ where: { status: { not: "adopted" } }, take: 3, orderBy: { arrivedAt: "asc" } });
+  for (const p of pets) await db.favorite.create({ data: { userId: m.id, petId: p.id } });
+  await db.auditLog.createMany({
+    data: [
+      { kind: "account", userId: m.id, userName: m.name, action: "Регистрация участника", ipMask: "95.56.12.•", createdAt: daysAgo(40) },
+      { kind: "auth", userId: m.id, userName: m.name, action: "Вход в аккаунт", target: "Safari · iOS", ipMask: "95.56.12.•", createdAt: daysAgo(1) },
+      { kind: "auth", userName: "an•••@mail.ru", action: "Попытка входа: такого e-mail нет", ipMask: "185.22.64.•", createdAt: daysAgo(1) },
+    ],
+  });
+  console.log("✓ Демо-участник member@petcare.kz");
 }
 
 function translit(s: string) {

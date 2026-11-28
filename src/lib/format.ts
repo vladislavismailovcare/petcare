@@ -17,11 +17,13 @@ export function age(months: number) {
   const ys = `${y} ${plural(y, "год", "года", "лет")}`;
   return m >= 6 && y < 3 ? `${ys} с половиной` : ys;
 }
+/** Время платформы — Казахстан (UTC+5): на сервере Vercel иначе было бы UTC */
+const TZ = "Asia/Almaty";
 
-export const date = (d: Date | string) => new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" }).format(new Date(d));
-export const dateShort = (d: Date | string) => new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(new Date(d));
+export const date = (d: Date | string) => new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: TZ }).format(new Date(d));
+export const dateShort = (d: Date | string) => new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: TZ }).format(new Date(d));
 export const dateTime = (d: Date | string) =>
-  new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+  new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: TZ }).format(new Date(d));
 
 export function since(d: Date | string) {
   const days = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 86_400_000));

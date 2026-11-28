@@ -30,9 +30,9 @@ export function CountryMap({ counts }: { counts: Record<string, number> }) {
   );
 }
 
-export function CityMap({ city, points, active }: { city: string; points: { slug: string; name: string; x: number; y: number }[]; active?: string }) {
+export function CityMap({ city, points, active, base = "/shelters", label = "приютов" }: { city: string; points: { slug: string; name: string; x: number; y: number }[]; active?: string; base?: string; label?: string }) {
   return (
-    <svg viewBox="0 0 100 70" className="w-full" role="img" aria-label={`Схема приютов: ${CITIES[city]}`}>
+    <svg viewBox="0 0 100 70" className="w-full" role="img" aria-label={`Схема ${label}: ${CITIES[city]}`}>
       <rect width="100" height="70" fill="#ede4d6" />
       {/* сетка улиц */}
       {Array.from({ length: 11 }).map((_, i) => <path key={`v${i}`} d={`M${i * 10} 0 V70`} stroke="#e2d5c1" strokeWidth="0.4" />)}
@@ -44,7 +44,7 @@ export function CityMap({ city, points, active }: { city: string; points: { slug
       {points.map((p) => {
         const on = p.slug === active;
         return (
-          <Link key={p.slug} href={`/shelters/${p.slug}`}>
+          <Link key={p.slug} href={`${base}/${p.slug}`}>
             <g transform={`translate(${p.x} ${p.y * 0.7})`}>
               <path d="M0 0 C -3.6 -4 -4.6 -6.2 -4.6 -8 A 4.6 4.6 0 0 1 4.6 -8 C 4.6 -6.2 3.6 -4 0 0 Z" fill={on ? "#c2603a" : "#1f3d33"} />
               <circle cy="-8" r="1.6" fill="#f7f2ea" />

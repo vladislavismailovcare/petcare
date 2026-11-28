@@ -78,6 +78,7 @@
   html {
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    scrollbar-gutter: stable;
   }
   body {
     @apply bg-ivory text-ink antialiased;
@@ -173,4 +174,9 @@
 @media print {
   .no-print { display: none !important; }
   body { background: white; }
+}
+
+/* пока открыто мобильное меню, нижняя зелёная панель скрыта */
+html[data-menu="open"] .bottom-nav {
+  display: none;
 }

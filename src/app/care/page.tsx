@@ -57,6 +57,16 @@ export default async function CarePage({ searchParams }: { searchParams: Promise
         </div>
       </section>
 
+      <section className="container-x mb-14">
+        <Link href="/animals" className="group flex flex-col gap-4 rounded-4xl bg-linen p-7 transition hover:bg-linen-300 sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            <span className="eyebrow text-clay">Не только кошки и собаки</span>
+            <span className="font-display mt-1 block text-[30px] leading-tight font-semibold text-pine">Справочник по 8 видам: корм, уход, здоровье, разведение</span>
+          </span>
+          <span className="btn-dark shrink-0">Все животные <ArrowRight className="size-4 transition group-hover:translate-x-1" /></span>
+        </Link>
+      </section>
+
       <section className="container-x">
         <div className="mb-8 flex flex-col gap-3">
           <FilterGroup label="Тема" name="cat" options={Object.entries(GUIDE_CATEGORIES).map(([k, v]) => [k, v.label])} params={p} base="/care" />
