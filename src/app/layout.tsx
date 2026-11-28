@@ -6,6 +6,8 @@ import { Footer } from "@/components/Footer";
 import { Toaster } from "@/components/Toast";
 import { currentUser } from "@/lib/auth";
 import { homeFor, isStaff } from "@/lib/roles";
+import { getLang } from "@/lib/lang";
+import { t } from "@/lib/i18n";
 
 const manrope = Manrope({ subsets: ["latin", "cyrillic"], variable: "--font-manrope", display: "swap" });
 const cormorant = Cormorant_Garamond({
@@ -26,14 +28,15 @@ export const viewport: Viewport = { themeColor: "#1f3d33", width: "device-width"
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
-  const account = user ? { name: isStaff(user.role) ? "Модерация" : user.role === "shelter" ? "Кабинет приюта" : user.name.split(" ")[0], href: homeFor(user.role) } : null;
+  const lang = await getLang();
+  const account = user ? { name: isStaff(user.role) ? t(lang, "Модерация") : user.role === "shelter" ? t(lang, "Кабинет приюта") : user.name.split(" ")[0], href: homeFor(user.role) } : null;
   return (
-    <html lang="ru" className={`${manrope.variable} ${cormorant.variable}`}>
+    <html lang={lang} className={`${manrope.variable} ${cormorant.variable}`}>
       <body className="min-h-dvh font-sans">
-        <Header account={account} />
+        <Header account={account} lang={lang} />
         <main className="min-h-[60vh]">{children}</main>
-        <Footer />
-        <BottomNav />
+        <Footer lang={lang} />
+        <BottomNav lang={lang} />
         <Toaster />
       </body>
     </html>

@@ -77,7 +77,7 @@ export async function toggleFavorite(fd: FormData) {
 export async function claimCodes(codes: string[]) {
   const u = await currentUser();
   if (!u) return 0;
-  const list = codes.filter((c) => /^(AD|PL|DN|VL|VT|EV|JB)-[A-Z0-9-]{4,16}$/.test(c)).slice(0, 50);
+  const list = codes.filter((c) => /^(AD|PL|DN|VL|VT|EV|JB|ST|LF)-[A-Z0-9-]{4,16}$/.test(c)).slice(0, 50);
   if (!list.length) return 0;
   const where = { code: { in: list }, userId: null };
   const n = await db.$transaction([
@@ -86,6 +86,8 @@ export async function claimCodes(codes: string[]) {
     db.donation.updateMany({ where, data: { userId: u.id } }),
     db.signup.updateMany({ where, data: { userId: u.id } }),
     db.booking.updateMany({ where, data: { userId: u.id } }),
+    db.streetReport.updateMany({ where, data: { userId: u.id } }),
+    db.lostPost.updateMany({ where, data: { userId: u.id } }),
   ]);
   const total = n.reduce((a, r) => a + r.count, 0);
   if (total) {

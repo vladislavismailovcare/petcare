@@ -335,3 +335,95 @@ export async function applyClinic(_: FormState, fd: FormData): Promise<FormState
   });
   return { ok: true, message: "Модератор сверит лицензию и свяжется в течение 3 рабочих дней, чтобы заполнить прайс, врачей и часы работы. Подключение бесплатное." };
 }
+
+/* ——— Улица: отметка бездомного животного (ОСВВ) ——— */
+const StreetSchema = z.object({
+  city: z.string().min(1, "Выберите город"),
+  district: z.string().trim().max(40).optional(),
+  landmark: z.string().trim().min(5, "Опишите место: улица, двор, ориентир").max(160),
+  x: z.coerce.number().min(0).max(100),
+  y: z.coerce.number().min(0).max(100),
+  species: z.enum(["dog", "cat"], { error: "Кого вы видели?" }),
+  count: z.coerce.number().int().min(1).max(30).default(1),
+  condition: z.enum(["ok", "thin", "puppies", "injured", "aggressive"]),
+  note: z.string().trim().max(500).optional(),
+  name: z.string().trim().max(60).optional(),
+  contact: z.string().trim().max(60).optional(),
+  consent,
+});
+export async function reportStreet(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const r = StreetSchema.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  if (!fd.get("picked")) return { error: "Отметьте место на схеме: нажмите туда, где видели животное" };
+  const code = trackCode("ST");
+  const me = await currentUser();
+  const { contact: c, consent: _c, ...data } = r.data;
+  await db.streetReport.create({
+    data: { ...data, code, userId: me?.id ?? null, district: data.district || null, note: data.note || null, name: data.name || null, contactEnc: c && c.length >= 5 ? encrypt(c) : null },
+  });
+  const urgent = ["injured", "puppies", "aggressive"].includes(r.data.condition);
+  return { ok: true, code, message: urgent ? "Отметка срочная: модератор передаст её волонтёрам сегодня." : "Модератор проверит отметку в течение суток, после этого животное попадёт в список на стерилизацию." };
+}
+
+/* ——— Потерялся / Нашёл: объявление ——— */
+const LostSchema = z.object({
+  kind: z.enum(["lost", "found"]),
+  species: z.enum(["dog", "cat", "other"], { error: "Кто потерялся?" }),
+  petName: z.string().trim().max(40).optional(),
+  color: z.string().min(1, "Выберите окрас"),
+  features: z.string().trim().min(10, "Опишите приметы: порода, особые отметины, ошейник").max(400),
+  date: z.string().min(8, "Когда это было?"),
+  city: z.string().min(1),
+  district: z.string().trim().max(40).optional(),
+  landmark: z.string().trim().min(5, "Где это было? Улица, двор, ориентир").max(160),
+  x: z.coerce.number().min(0).max(100),
+  y: z.coerce.number().min(0).max(100),
+  chip: z.string().optional(),
+  collar: z.string().optional(),
+  name, contact, consent,
+});
+export async function postLost(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const r = LostSchema.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  if (!fd.get("picked")) return { error: "Отметьте место на схеме" };
+  const date = new Date(`${r.data.date}T12:00:00+05:00`);
+  if (Number.isNaN(date.getTime()) || date.getTime() > Date.now() + 86_400_000) return { error: "Проверьте дату" };
+  const { COLORS } = await import("@/lib/street");
+  const code = trackCode("LF");
+  const me = await currentUser();
+  const { contact: c, consent: _c, chip, collar, date: _d, ...data } = r.data;
+  const post = await db.lostPost.create({
+    data: {
+      ...data, code, userId: me?.id ?? null, date, petName: data.petName || null, district: data.district || null,
+      chip: chip === "on", collar: collar === "on", contactEnc: encrypt(c), hue: COLORS[data.color]?.hex ?? "#c2603a",
+    },
+  });
+  return { ok: true, code, message: `/lost/${post.id}` };
+}
+
+/* ——— Потерялся / Нашёл: «Я видел» / «Это мой» ——— */
+const RespondSchema = z.object({ postId: z.string().min(1), name, contact, consent, text: z.string().trim().min(10, "Где и когда вы видели животное?").max(600) });
+export async function respondLost(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const r = RespondSchema.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  const post = await db.lostPost.findUnique({ where: { id: r.data.postId } });
+  if (!post || post.status !== "active") return { error: "Объявление уже закрыто" };
+  await db.lostResponse.create({ data: { postId: post.id, name: r.data.name, contactEnc: encrypt(r.data.contact), text: r.data.text } });
+  return { ok: true, message: `${post.name.split(" ")[0]} увидит ваш контакт и сообщение по номеру объявления и свяжется с вами.` };
+}
+
+/* ——— Потерялся / Нашёл: автор закрывает объявление по своему номеру ——— */
+export async function resolveLost(fd: FormData) {
+  const code = String(fd.get("code") ?? "").trim().toUpperCase();
+  const post = await db.lostPost.findUnique({ where: { code } });
+  if (!post || post.status !== "active") return;
+  await db.lostPost.update({ where: { code }, data: { status: "resolved" } });
+  revalidatePath("/lost");
+  redirect(`/track?code=${code}`);
+}

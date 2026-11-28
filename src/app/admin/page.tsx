@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { audit, requireStaff } from "@/lib/auth";
 import { decrypt, mask } from "@/lib/crypto";
 import { logout } from "@/app/actions";
-import { checkReport, closeComplaint, moderateRequest, moderateReview, setBookingStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
+import { checkReport, closeComplaint, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
 import { BOOKING_KIND, BOOKING_STATUS, CLINIC_SPECIES, CLINIC_TRUST, SERVICES, clinicLevel } from "@/lib/vets";
 import { eventBySlug, jobBySlug } from "@/lib/events";
 import { CreateUser, ResetPassword } from "./UserTools";
@@ -14,6 +14,7 @@ import { CITIES, HELP_CATEGORY, SHELTER_KIND, TRUST_LEVELS, trustLevel } from "@
 import { dateTime, money } from "@/lib/format";
 import { Chip } from "@/components/ui";
 import { ROLE_LABEL } from "@/lib/roles";
+import { CONDITION, LOST_KIND, LOST_SPECIES, STREET_SPECIES, STREET_STATUS } from "@/lib/street";
 
 export const metadata: Metadata = { title: "Модерация" };
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ const TABS = [
   ["shelters", "Приюты"],
   ["clinics", "Клиники"],
   ["bookings", "Записи"],
+  ["street", "Улица"],
   ["requests", "Запросы"],
   ["funds", "Отчёты сборов"],
   ["complaints", "Жалобы"],
@@ -64,6 +66,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {tab === "shelters" && <Shelters reveal={reveal} user={u} />}
         {tab === "clinics" && <Clinics />}
         {tab === "bookings" && <Bookings reveal={reveal} user={u} kind={kind} />}
+        {tab === "street" && <Street reveal={reveal} user={u} kind={kind} />}
         {tab === "requests" && <Requests />}
         {tab === "funds" && <Funds />}
         {tab === "complaints" && <Complaints />}
@@ -442,6 +445,78 @@ async function UsersTab({ me, q, role }: { me: Awaited<ReturnType<typeof require
         })}
         {users.length === 0 && <li className="card p-8 text-center text-ink-500">Никого не нашли</li>}
       </ul>
+    </div>
+  );
+}
+
+async function Street({ reveal, user, kind }: { reveal?: string; user: Awaited<ReturnType<typeof requireStaff>>; kind?: string }) {
+  const lostTab = kind === "lost";
+  const reports = lostTab ? [] : await db.streetReport.findMany({ orderBy: [{ updatedAt: "desc" }], take: 60 });
+  const order = ["new", "confirmed", "inwork", "neutered", "returned", "adopted", "rejected"];
+  reports.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  const posts = lostTab ? await db.lostPost.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { responses: true } } }, take: 60 }) : [];
+  const revealed = reveal ? reports.find((r) => r.id === reveal) : null;
+  if (revealed) await audit(user, "Открыла контакт отметки", revealed.code);
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap gap-1.5">
+        {[["", "Отметки ОСВВ"], ["lost", "Потерялся / Нашёл"]].map(([v, l]) => (
+          <Link key={v} href={`/admin?tab=street${v ? `&kind=${v}` : ""}`} className={clsx("chip", (lostTab ? "lost" : "") === v ? "bg-pine text-ivory" : "bg-paper text-ink-700 ring-1 ring-ink/10")}>{l}</Link>
+        ))}
+      </div>
+      {!lostTab && (
+        <div className="grid gap-3">
+          {reports.map((r) => (
+            <div key={r.id} className={clsx("card grid gap-4 p-5 lg:grid-cols-[1.4fr_1fr_auto]", r.status === "new" && "ring-2 ring-clay")}>
+              <div className="min-w-0">
+                <p className="text-[12px] text-ink-400"><span className="font-mono font-bold text-ink-700">{r.code}</span> · {CITIES[r.city]}{r.district ? `, ${r.district}` : ""} · {dateTime(r.createdAt)}</p>
+                <p className="mt-1 text-[16px] font-bold text-pine">{STREET_SPECIES[r.species]}{r.count > 1 ? ` × ${r.count}` : ""} · {r.landmark}</p>
+                <p className={clsx("text-[13px]", CONDITION[r.condition]?.urgent ? "font-bold text-clay-700" : "text-ink-700")}>{CONDITION[r.condition]?.label}{r.note ? ` · ${r.note}` : ""}</p>
+              </div>
+              <div className="text-[13px]">
+                {r.contactEnc ? <p>{r.name ?? "Житель"}: {revealed?.id === r.id ? <b>{decrypt(r.contactEnc)}</b> : <>{mask(decrypt(r.contactEnc))} <Link href={`/admin?tab=street&reveal=${r.id}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}</p> : <p className="text-ink-400">Без контакта</p>}
+                <p className="mt-1"><span className="chip text-[11px]" style={{ background: `${STREET_STATUS[r.status].color}22`, color: STREET_STATUS[r.status].color }}>{STREET_STATUS[r.status].label}</span>{r.tag && <span className="ml-2 font-mono text-[12px]">бирка {r.tag}</span>}</p>
+              </div>
+              <form action={setStreetStatus} className="flex flex-wrap items-center gap-2 lg:w-[280px] lg:flex-col lg:items-stretch">
+                <input type="hidden" name="id" value={r.id} />
+                <div className="flex gap-1.5">
+                  <input name="tag" className="field !py-2 !text-[13px]" placeholder="Бирка" defaultValue={r.tag ?? ""} maxLength={20} />
+                  <input name="reply" className="field !py-2 !text-[13px]" placeholder="Комментарий" maxLength={300} />
+                </div>
+                <div className="flex gap-1.5">
+                  <select name="status" defaultValue={r.status === "new" ? "confirmed" : r.status} className="field !py-2 !text-[13px]" aria-label="Этап">
+                    {Object.entries(STREET_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                  <button className="rounded-full bg-pine px-4 py-2 text-[12.5px] font-bold text-ivory">Сохранить</button>
+                </div>
+              </form>
+            </div>
+          ))}
+        </div>
+      )}
+      {lostTab && (
+        <div className="grid gap-3">
+          <p className="text-[13px] text-ink-500">Объявления публикуются сразу, чтобы не терять первые часы. Модератор скрывает спам и мошеннические объявления.</p>
+          {posts.map((x) => (
+            <div key={x.id} className="card flex flex-wrap items-center justify-between gap-4 p-5">
+              <div className="min-w-0">
+                <p className="text-[12px] text-ink-400"><span className="font-mono font-bold text-ink-700">{x.code}</span> · {LOST_KIND[x.kind].label} · {dateTime(x.createdAt)} · ответов: {x._count.responses}</p>
+                <Link href={`/lost/${x.id}`} className="mt-1 block text-[16px] font-bold text-pine hover:text-clay">{x.petName ?? LOST_SPECIES[x.species]} · {x.landmark}</Link>
+                <p className="line-clamp-1 text-[13px] text-ink-700">{x.features}</p>
+              </div>
+              <form action={setLostStatus} className="flex gap-1.5">
+                <input type="hidden" name="id" value={x.id} />
+                <select name="status" defaultValue={x.status} className="field !py-2 !text-[13px]" aria-label="Статус">
+                  <option value="active">Активно</option>
+                  <option value="resolved">Нашёлся</option>
+                  <option value="hidden">Скрыть</option>
+                </select>
+                <button className="rounded-full bg-pine px-4 py-2 text-[12.5px] font-bold text-ivory">Сохранить</button>
+              </form>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

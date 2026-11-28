@@ -16,6 +16,7 @@ if (existsSync(".env")) {
 }
 
 import { CLINICS, CLINIC_REVIEWS } from "./clinics";
+import { LOST, streetReports } from "./street";
 
 const db = new PrismaClient();
 const hash = (pw: string) => {
@@ -128,11 +129,15 @@ async function main() {
   if (ifEmpty && (await db.shelter.count()) > 0) {
     console.log("База уже с данными — демо-данные не загружаются");
     await ensureClinics();
+    await ensureStreet();
     await ensureDemoMember();
     return;
   }
   // очищаем в порядке зависимостей
   await db.auditLog.deleteMany();
+  await db.lostResponse.deleteMany();
+  await db.lostPost.deleteMany();
+  await db.streetReport.deleteMany();
   await db.booking.deleteMany();
   await db.clinic.deleteMany();
   await db.session.deleteMany();
@@ -274,6 +279,7 @@ async function main() {
   await db.auditLog.create({ data: { userName: "Модератор Асель", action: "Проверила выезд в приют", target: "Тёплый нос" } });
 
   await ensureClinics();
+  await ensureStreet();
   await ensureDemoMember();
   console.log(`✓ ${SHELTERS.length} приютов, ${PETS.length} животных, ${REQ.length} запросов, ${FUND.length} сборов, ${OPP.length} волонтёрских задач`);
 }
@@ -309,6 +315,24 @@ async function ensureClinics() {
     });
   }
   console.log(`✓ ${CLINICS.length} ветклиник с отзывами`);
+}
+
+/** Улица (ОСВВ) и «Потерялся / Нашёл». Добавляются и в уже заполненную базу, если их там нет. */
+async function ensureStreet() {
+  if ((await db.streetReport.count()) === 0) {
+    for (const r of streetReports()) {
+      const { days, ...data } = r;
+      await db.streetReport.create({ data: { ...data, createdAt: daysAgo(days) } });
+    }
+  }
+  if ((await db.lostPost.count()) === 0) {
+    for (const l of LOST) {
+      const { days, resolved, ...data } = l as (typeof LOST)[number] & { resolved?: boolean };
+      const post = await db.lostPost.create({ data: { ...data, contactEnc: enc("+7 700 000 00 00"), date: daysAgo(days), status: resolved ? "resolved" : "active", createdAt: daysAgo(Math.max(0, days - 1)) } });
+      if (l.code === "LF-DEMO-01") await db.lostResponse.create({ data: { postId: post.id, name: "Нурлан", contactEnc: enc("+7 705 111 22 33"), text: "Похоже, ваш кот на парковке у ТРЦ на Тимирязева. Подкармливаю его второй день, надрыв на ухе есть.", createdAt: daysAgo(1) } });
+    }
+  }
+  console.log("✓ Улица и «Потерялся / Нашёл»");
 }
 
 /** Демо-участник с историей помощи. Добавляется и в уже заполненную базу, если его там нет (для обновления онлайн-версии). */

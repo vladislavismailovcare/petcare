@@ -275,6 +275,8 @@ model User {
   favorites    Favorite[]
   bookings     Booking[]
   reviews      ClinicReview[]
+  street       StreetReport[]
+  lost         LostPost[]
 }
 
 model Favorite {
@@ -399,4 +401,72 @@ model Booking {
   updatedAt  DateTime  @updatedAt
 
   @@index([kind, target])
+}
+
+/// Бездомные животные на улице: отметки жителей и путь ОСВВ (отлов → стерилизация → вакцинация → возврат)
+model StreetReport {
+  id         String    @id @default(cuid())
+  code       String    @unique // ST-
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  city       String
+  district   String?
+  landmark   String // «у остановки, во дворе дома 12»
+  x          Float // точка на схеме, 0..100
+  y          Float
+  species    String // dog | cat
+  count      Int       @default(1)
+  condition  String // ok | injured | puppies | aggressive | thin
+  note       String?
+  name       String?
+  contactEnc String?
+  status     String    @default("new") // new | confirmed | inwork | neutered | returned | adopted | rejected
+  tag        String? // номер бирки на ухе после ОСВВ
+  clinic     String? // slug клиники, где стерилизовали
+  vaccinated Boolean   @default(false)
+  neutered   Boolean   @default(false)
+  reply      String? // комментарий модератора или волонтёра
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([city, status])
+}
+
+/// «Потерялся» и «Нашёл»
+model LostPost {
+  id         String         @id @default(cuid())
+  code       String         @unique // LF-
+  userId     String?
+  user       User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  kind       String // lost | found
+  species    String // dog | cat | other
+  petName    String?
+  color      String // основной окрас: black | white | ginger | grey | brown | tricolor | mixed
+  features   String // приметы
+  chip       Boolean        @default(false)
+  collar     Boolean        @default(false)
+  date       DateTime // когда потерялся / найден
+  city       String
+  district   String?
+  landmark   String
+  x          Float
+  y          Float
+  name       String
+  contactEnc String
+  hue        String         @default("#c2603a")
+  status     String         @default("active") // active | resolved | hidden
+  createdAt  DateTime       @default(now())
+  responses  LostResponse[]
+
+  @@index([kind, city, status])
+}
+
+model LostResponse {
+  id         String   @id @default(cuid())
+  postId     String
+  post       LostPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  name       String
+  contactEnc String
+  text       String
+  createdAt  DateTime @default(now())
 }

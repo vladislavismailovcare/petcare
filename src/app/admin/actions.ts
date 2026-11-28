@@ -90,7 +90,7 @@ export async function resetUserPassword(_: FormState, fd: FormData): Promise<For
   await db.user.update({ where: { id: t.id }, data: { passwordHash: hashPassword(pw), passwordAt: new Date(), failedLogins: 0, lockedUntil: null } });
   await db.session.deleteMany({ where: { userId: t.id } });
   await logEvent("security", u, "Выдала временный пароль и завершила сеансы", t.email);
-  revalidatePath("/admin");
+  // без revalidatePath: иначе список перерисуется и одноразовый пароль исчезнет с экрана
   return { ok: true, message: pw };
 }
 
@@ -156,4 +156,35 @@ export async function setBookingStatus(fd: FormData) {
   const b = await db.booking.update({ where: { id: r.data.id }, data: { status: r.data.status, ...(r.data.reply ? { reply: r.data.reply } : {}) } });
   await audit(u, `Запись ${b.code}: ${r.data.status}`, b.target);
   revalidatePath("/admin");
+}
+
+const StreetStatus = z.object({
+  id: z.string().min(1),
+  status: z.enum(["new", "confirmed", "inwork", "neutered", "returned", "adopted", "rejected"]),
+  tag: z.string().trim().max(20).optional(),
+  reply: z.string().trim().max(300).optional(),
+});
+export async function setStreetStatus(fd: FormData) {
+  const u = await requireStaff();
+  const r = StreetStatus.safeParse({ id: fd.get("id"), status: fd.get("status"), tag: fd.get("tag") || undefined, reply: fd.get("reply") || undefined });
+  if (!r.success) return;
+  const done = ["neutered", "returned", "adopted"].includes(r.data.status);
+  const x = await db.streetReport.update({
+    where: { id: r.data.id },
+    data: { status: r.data.status, neutered: done, vaccinated: done, ...(r.data.tag ? { tag: r.data.tag } : {}), ...(r.data.reply ? { reply: r.data.reply } : {}) },
+  });
+  await audit(u, `Отметка ${x.code}: ${r.data.status}`, x.landmark);
+  revalidatePath("/admin");
+  revalidatePath("/street");
+}
+
+export async function setLostStatus(fd: FormData) {
+  const u = await requireStaff();
+  const id = s(fd, "id");
+  const status = s(fd, "status");
+  if (!["active", "resolved", "hidden"].includes(status)) return;
+  const x = await db.lostPost.update({ where: { id }, data: { status } });
+  await audit(u, status === "hidden" ? "Скрыла объявление" : status === "resolved" ? "Закрыла объявление" : "Вернула объявление", x.code);
+  revalidatePath("/admin");
+  revalidatePath("/lost");
 }

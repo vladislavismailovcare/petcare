@@ -10,6 +10,8 @@ import { TRUST_LEVELS } from "@/lib/catalog";
 import { Reveal } from "@/components/Reveal";
 import { openState, parseJSON, type Hours } from "@/lib/vets";
 import { EVENTS } from "@/lib/events";
+import { getLang } from "@/lib/lang";
+import { t } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,8 @@ const INTENTS = [
 ];
 
 export default async function Home() {
+  const lang = await getLang();
+  const L = (x: string) => t(lang, x);
   const [pets, requests, funds, shelterCount, petCount, doneCount, raised, hero, naida, clinics] = await Promise.all([
     db.pet.findMany({ where: { status: "available", shelter: { status: "published" } }, orderBy: { arrivedAt: "asc" }, take: 4, include: { shelter: true } }),
     db.helpRequest.findMany({ where: { status: { in: ["open", "progress"] }, shelter: { status: "published" } }, orderBy: [{ urgency: "desc" }, { createdAt: "desc" }], take: 3, include: { shelter: true } }),
@@ -38,6 +42,10 @@ export default async function Home() {
   const h = (n: string) => hero.find((p) => p.name === n);
   const campaign = CAMPAIGNS[0];
   const openNow = clinics.filter((c) => openState(parseJSON<Hours>(c.hours, []), c.allDay).open).length;
+  const street = await db.streetReport.findMany({ where: { status: { not: "rejected" } }, select: { count: true, vaccinated: true } });
+  const streetKnown = street.reduce((x, r) => x + r.count, 0);
+  const streetSafe = street.filter((r) => r.vaccinated).reduce((x, r) => x + r.count, 0);
+  const lostActive = await db.lostPost.count({ where: { status: "active" } });
   const nextEvent = [...EVENTS].sort((a, b) => +a.start - +b.start).find((e) => +e.start > Date.now());
 
   return (
@@ -47,25 +55,23 @@ export default async function Home() {
         <div className="container-x grid items-center gap-12 pt-10 pb-16 lg:grid-cols-[1.05fr_1fr] lg:pt-16 lg:pb-24">
           <div className="animate-rise">
             <p className="eyebrow flex items-center gap-2 text-clay">
-              <span className="h-px w-8 bg-clay" /> Платформа помощи животным · Казахстан
+              <span className="h-px w-8 bg-clay" /> {L("Платформа помощи животным · Казахстан")}
             </p>
             <h1 className="font-display mt-6 text-[56px] leading-[0.92] font-semibold text-pine sm:text-[84px] lg:text-[96px]">
-              От <span className="italic font-medium text-clay">«хочу помочь»</span>
-              <br />до действия
+              {lang === "kk" ? <><span className="italic font-medium text-clay">Ниеттен</span><br />нақты іске</> : <>От <span className="italic font-medium text-clay">«хочу помочь»</span><br />до действия</>}
             </h1>
             <p className="mt-7 max-w-xl text-[17px] leading-relaxed text-ink-700">
-              Приюты, волонтёры, будущие владельцы и благотворители в одной экосистеме. Вы не просто узнаёте о проблеме, а сразу видите,
-              кому и чем помочь, и <b className="font-semibold text-pine">видите результат своей помощи</b>.
+              {L("Приюты, волонтёры, будущие владельцы и благотворители в одной экосистеме. Вы не просто узнаёте о проблеме, а сразу видите, кому и чем помочь, и")} <b className="font-semibold text-pine">{L("видите результат своей помощи")}</b>.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <Link href="/pets" className="btn-primary">Найти питомца <ArrowRight className="size-4" /></Link>
-              <Link href="/help" className="btn-ghost">Помочь приюту сегодня</Link>
+              <Link href="/pets" className="btn-primary">{L("Найти питомца")} <ArrowRight className="size-4" /></Link>
+              <Link href="/help" className="btn-ghost">{L("Помочь приюту сегодня")}</Link>
             </div>
             <dl className="mt-12 grid max-w-lg grid-cols-3 gap-4 border-t sm:gap-6 border-ink/10 pt-6">
               {[
-                [shelterCount, "приютов прошли проверку"],
-                [petCount, "животных ищут дом"],
-                [`${((raised._sum.raised ?? 0) / 1e6).toFixed(1).replace(".", ",")} млн`, "₸ собрано на лечение и корм"],
+                [shelterCount, L("приютов прошли проверку")],
+                [petCount, L("животных ищут дом")],
+                [`${((raised._sum.raised ?? 0) / 1e6).toFixed(1).replace(".", ",")} млн`, L("₸ собрано на лечение и корм")],
               ].map(([v, l]) => (
                 <div key={String(l)}>
                   <dt className="font-display text-[30px] leading-none font-semibold whitespace-nowrap text-pine sm:text-[38px]">{v}</dt>
@@ -100,19 +106,19 @@ export default async function Home() {
               <TrustSeal level={4} size={96} />
             </div>
             <div className="card absolute bottom-[16%] left-[-2%] w-[220px] p-4 sm:left-[2%]">
-              <p className="text-[11px] font-bold tracking-wider text-ink-400 uppercase">Сбор · операция</p>
-              <p className="mt-1 text-[14px] font-bold text-ink">Найда снова будет ходить</p>
+              <p className="text-[11px] font-bold tracking-wider text-ink-400 uppercase">{L("Сбор · операция")}</p>
+              <p className="mt-1 text-[14px] font-bold text-ink">{L("Найда снова будет ходить")}</p>
               {naida && (
                 <>
                   <Progress value={naida.raised} goal={naida.goal} className="mt-3" />
-                  <p className="mt-2 text-[12px] text-ink-500"><b className="text-pine">{pct(naida.raised, naida.goal)}%</b> · счёт клиники проверен</p>
+                  <p className="mt-2 text-[12px] text-ink-500"><b className="text-pine">{pct(naida.raised, naida.goal)}%</b> · {L("счёт клиники проверен")}</p>
                 </>
               )}
             </div>
             {h("Бублик") && (
               <Link href={`/pets/${h("Бублик")!.slug}`} className="absolute top-[50%] right-[0%] flex items-center gap-2 rounded-full bg-pine py-2 pr-4 pl-2 text-[13px] font-semibold text-ivory shadow-lift">
                 <span className="grid size-7 place-items-center rounded-full bg-clay text-[10px] font-bold">{petNo(h("Бублик")!.number).replace("№ ", "")}</span>
-                Бублик ждёт 190 дней
+                {L("Бублик ждёт 190 дней")}
               </Link>
             )}
           </div>
@@ -121,7 +127,7 @@ export default async function Home() {
 
       {/* ——— С ЧЕГО НАЧАТЬ: шесть сценариев ——— */}
       <section className="container-x py-16 sm:py-20">
-        <SectionHead eyebrow="Шесть входов в одну систему" title={<>С чем вы <span className="italic font-medium text-clay">пришли?</span></>} text="Выберите, что ближе. Каждый путь заканчивается конкретным действием, а не прочитанной статьёй." />
+        <SectionHead eyebrow={L("Шесть входов в одну систему")} title={<>{L("С чем вы")} <span className="italic font-medium text-clay">{L("пришли?")}</span></>} text={L("Выберите, что ближе. Каждый путь заканчивается конкретным действием, а не прочитанной статьёй.")} />
         <div className="grid gap-px overflow-hidden rounded-4xl bg-ink/[0.08] ring-1 ring-ink/[0.08] sm:grid-cols-2 lg:grid-cols-3">
           {INTENTS.map((it, i) => (
             <Reveal key={it.n} delay={i * 0.05}>
@@ -132,8 +138,8 @@ export default async function Home() {
                     <it.icon className="size-5" strokeWidth={1.8} />
                   </span>
                 </div>
-                <h3 className="font-display mt-auto pt-8 text-[30px] leading-[1.05] font-semibold text-pine transition group-hover:text-ivory">{it.title}</h3>
-                <p className="mt-2 text-[14px] text-ink-500 transition group-hover:text-ivory/70">{it.text}</p>
+                <h3 className="font-display mt-auto pt-8 text-[30px] leading-[1.05] font-semibold text-pine transition group-hover:text-ivory">{L(it.title)}</h3>
+                <p className="mt-2 text-[14px] text-ink-500 transition group-hover:text-ivory/70">{L(it.text)}</p>
                 <ArrowUpRight className="absolute right-7 bottom-7 size-5 text-clay opacity-0 transition group-hover:opacity-100" />
               </Link>
             </Reveal>
@@ -143,7 +149,7 @@ export default async function Home() {
 
       {/* ——— СРОЧНЫЕ НУЖДЫ ——— */}
       <section className="container-x py-12">
-        <SectionHead eyebrow="Help Requests · проверено модератором" title="Нужно прямо сейчас" text="Каждый запрос проверен: приют подтвердил потребность документом, модератор — что она реальна. Вы видите, сколько уже закрыто и кто везёт остальное." href="/help" cta="Все запросы" />
+        <SectionHead eyebrow="Help Requests · проверено модератором" title={L("Нужно прямо сейчас")} text="Каждый запрос проверен: приют подтвердил потребность документом, модератор — что она реальна. Вы видите, сколько уже закрыто и кто везёт остальное." href="/help" cta="Все запросы" />
         <div className="grid gap-5 md:grid-cols-3">
           {requests.map((r) => <RequestCard key={r.id} r={r} shelter={r.shelter} />)}
         </div>
@@ -244,7 +250,7 @@ export default async function Home() {
 
       {/* ——— ЗНАНИЯ ——— */}
       <section className="container-x py-16">
-        <SectionHead eyebrow="Responsible Ownership · Expert Guides" title="Знать — тоже помогать" text="Материалы ветеринаров, кинологов и юристов. Под каждым — имя эксперта и ссылки на источники: WSAVA, ISFM, закон РК." href="/care" cta="Все материалы" />
+        <SectionHead eyebrow="Responsible Ownership · Expert Guides" title={L("Знать — тоже помогать")} text="Материалы ветеринаров, кинологов и юристов. Под каждым — имя эксперта и ссылки на источники: WSAVA, ISFM, закон РК." href="/care" cta="Все материалы" />
         <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr_1fr]">
           <Link href="/ready" className="group relative flex min-h-[320px] flex-col overflow-hidden rounded-4xl bg-clay p-8 text-ivory">
             <Sparkles className="size-7 text-clay-200" />
@@ -271,18 +277,33 @@ export default async function Home() {
         <div className="grid gap-4 md:grid-cols-3">
           <Link href="/vets" className="group flex min-h-[220px] flex-col rounded-4xl bg-pine p-7 text-ivory transition hover:bg-pine-800">
             <Stethoscope className="size-7 text-brass-300" strokeWidth={1.6} />
-            <p className="font-display mt-auto text-[30px] leading-none font-semibold">Ветклиники</p>
+            <p className="font-display mt-auto text-[30px] leading-none font-semibold">{L("Ветклиники")}</p>
             <p className="mt-2 text-[13.5px] text-ivory/70">{openNow} из {clinics.length} открыты прямо сейчас · запись онлайн, честные цены</p>
           </Link>
           <Link href="/animals" className="card group flex min-h-[220px] flex-col p-7 transition hover:-translate-y-1 hover:shadow-lift">
             <PawPrint className="size-7 text-clay" strokeWidth={1.6} />
-            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">Все животные</p>
+            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">{L("Все животные")}</p>
             <p className="mt-2 text-[13.5px] text-ink-500">Собаки, кошки, кролики, птицы, рептилии: корм, уход, разведение</p>
           </Link>
           <Link href={nextEvent ? `/events/${nextEvent.slug}` : "/events"} className="card group flex min-h-[220px] flex-col p-7 transition hover:-translate-y-1 hover:shadow-lift">
             <CalendarHeart className="size-7 text-clay" strokeWidth={1.6} />
-            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">Выставки и события</p>
+            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">{L("Выставки и события")}</p>
             <p className="mt-2 text-[13.5px] text-ink-500">{nextEvent ? `Ближайшее: ${nextEvent.title}` : "Дни знакомств, выставки, лекции"}</p>
+          </Link>
+        </div>
+        <div className="mt-4 grid gap-4 md:grid-cols-[1.6fr_1fr]">
+          <Link href="/street" className="group grid gap-6 rounded-4xl bg-clay p-7 text-white shadow-clay transition hover:bg-clay-600 sm:grid-cols-[1fr_auto] sm:items-end">
+            <div>
+              <p className="eyebrow text-clay-100">{L("Новое · гуманная альтернатива отлову")}</p>
+              <p className="font-display mt-3 text-[34px] leading-none font-semibold">{L("Бездомные рядом")}</p>
+              <p className="mt-2 max-w-md text-[14px] text-white/80">{L("Отметьте собаку или кошку на карте. Волонтёры и клиники стерилизуют, привьют и вернут её. Цель ВОЗ: 70% привитых.")}</p>
+            </div>
+            <div className="text-right"><p className="font-display text-[56px] leading-none font-semibold">{streetKnown ? Math.round((streetSafe / streetKnown) * 100) : 0}%</p><p className="text-[12px] text-white/75">{L("уже привиты")}</p></div>
+          </Link>
+          <Link href="/lost" className="card group flex flex-col p-7 transition hover:-translate-y-1 hover:shadow-lift">
+            <p className="eyebrow text-clay">{L("Потерялся · Нашёл")}</p>
+            <p className="font-display mt-3 text-[30px] leading-none font-semibold text-pine">{L("Помочь вернуться домой")}</p>
+            <p className="mt-auto pt-4 text-[13.5px] text-ink-500">{lostActive} активных объявлений · подбор совпадений по приметам и месту</p>
           </Link>
         </div>
       </section>

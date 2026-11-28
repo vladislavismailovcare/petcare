@@ -8,6 +8,9 @@ import { SavedCodes } from "@/components/SavedCodes";
 import { APPLICATION_STATUS, REQUEST_STATUS } from "@/lib/catalog";
 import { dateTime, money } from "@/lib/format";
 import { BOOKING_STATUS, SERVICES } from "@/lib/vets";
+import { CONDITION, LOST_KIND, LOST_SPECIES, OSVV_STEPS, STREET_SPECIES, STREET_STATUS } from "@/lib/street";
+import { decrypt } from "@/lib/crypto";
+import { resolveLost } from "@/app/actions";
 
 export const metadata: Metadata = { title: "Статус по номеру" };
 export const dynamic = "force-dynamic";
@@ -113,6 +116,44 @@ async function lookup(code: string) {
       </div>
     );
   }
+  if (c.startsWith("ST-")) {
+    const r = await db.streetReport.findUnique({ where: { code: c } });
+    if (!r) return null;
+    const st = STREET_STATUS[r.status] ?? STREET_STATUS.new;
+    return (
+      <div>
+        <p className="eyebrow text-clay">Отметка на улице · ОСВВ</p>
+        <Link href={`/street?city=${r.city}`} className="font-display mt-2 block text-[36px] leading-tight font-semibold text-pine hover:text-clay">{STREET_SPECIES[r.species]}{r.count > 1 ? ` × ${r.count}` : ""} · {r.landmark}</Link>
+        <p className="mt-2 text-[14px] text-ink-500">{CONDITION[r.condition]?.label} · отмечено {dateTime(r.createdAt)}</p>
+        <div className="mt-6"><Steps steps={OSVV_STEPS} current={st.step} failed={st.step < 0 ? `${st.label}. ${r.reply ?? st.hint}` : undefined} /></div>
+        <p className="mt-5 rounded-2xl bg-ivory p-4 text-[14px] text-ink-700"><b>Сейчас:</b> {st.hint}{r.tag && <><br /><b>Бирка:</b> {r.tag}</>}{r.reply && st.step >= 0 && <><br /><b>Комментарий:</b> {r.reply}</>}</p>
+      </div>
+    );
+  }
+  if (c.startsWith("LF-")) {
+    const x = await db.lostPost.findUnique({ where: { code: c }, include: { responses: { orderBy: { createdAt: "desc" } } } });
+    if (!x) return null;
+    return (
+      <div>
+        <p className="eyebrow text-clay">Ваше объявление · {LOST_KIND[x.kind].label}</p>
+        <Link href={`/lost/${x.id}`} className="font-display mt-2 block text-[36px] leading-tight font-semibold text-pine hover:text-clay">{x.petName ?? LOST_SPECIES[x.species]}</Link>
+        <p className="mt-2 text-[14px] text-ink-500">{x.landmark} · {x.status === "resolved" ? "закрыто: питомец дома" : x.status === "hidden" ? "скрыто модератором" : "активно"}</p>
+        <p className="mt-6 text-[14px] font-bold text-ink">Ответы ({x.responses.length})</p>
+        <ul className="mt-2 grid gap-2">
+          {x.responses.map((r) => (
+            <li key={r.id} className="rounded-2xl bg-ivory p-4 text-[14px] text-ink-700 ring-1 ring-ink/5">
+              <p>{r.text}</p>
+              <p className="mt-2 text-[13px]"><b>{r.name}</b> · <a className="font-bold text-clay" href={`tel:${decrypt(r.contactEnc).replace(/\s/g, "")}`}>{decrypt(r.contactEnc)}</a> <span className="text-ink-400">· {dateTime(r.createdAt)}</span></p>
+            </li>
+          ))}
+          {!x.responses.length && <li className="text-[14px] text-ink-500">Пока никто не ответил. Объявление видят все, кто ищет или нашёл животное рядом.</li>}
+        </ul>
+        {x.status === "active" && (
+          <form action={resolveLost} className="mt-5"><input type="hidden" name="code" value={x.code} /><button className="btn-primary" type="submit">Питомец нашёлся, закрыть объявление</button></form>
+        )}
+      </div>
+    );
+  }
   return null;
 }
 
@@ -137,7 +178,7 @@ export default async function TrackPage({ searchParams }: { searchParams: Promis
             {result ?? <p className="text-center text-ink-500">Номер <b className="font-mono">{code}</b> не найден. Проверьте, нет ли опечатки.</p>}
           </div>
         )}
-        {!code && <p className="mt-6 text-center text-[13px] text-ink-400">Попробуйте демо-номера: <Link href="/track?code=AD-DEMO-01" className="font-mono font-bold text-clay">AD-DEMO-01</Link> или <Link href="/track?code=VT-DEMO-01" className="font-mono font-bold text-clay">VT-DEMO-01</Link></p>}
+        {!code && <p className="mt-6 text-center text-[13px] text-ink-400">Попробуйте демо-номера: <Link href="/track?code=AD-DEMO-01" className="font-mono font-bold text-clay">AD-DEMO-01</Link>, <Link href="/track?code=VT-DEMO-01" className="font-mono font-bold text-clay">VT-DEMO-01</Link> или <Link href="/track?code=LF-DEMO-01" className="font-mono font-bold text-clay">LF-DEMO-01</Link></p>}
       </section>
     </>
   );
