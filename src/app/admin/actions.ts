@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { z } from "zod";
 import { audit, logEvent, requireStaff } from "@/lib/auth";
+import { encrypt } from "@/lib/crypto";
 import { hashPassword } from "@/lib/password";
 import { tempPassword } from "@/lib/validators";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -196,4 +197,60 @@ export async function setLostStatus(fd: FormData) {
   await audit(u, status === "hidden" ? "Скрыла объявление" : status === "resolved" ? "Закрыла объявление" : "Вернула объявление", x.code);
   revalidatePath("/admin");
   revalidatePath("/lost");
+}
+
+/* ——— Первые настоящие приюты: модератор заводит приют сам и наполняет его кабинет ——— */
+const DirectShelter = z.object({
+  name: z.string().trim().min(2, "Название приюта").max(80),
+  kind: z.enum(["shelter", "fund", "foster", "municipal"]),
+  city: z.string().min(1),
+  district: z.string().trim().max(60).optional(),
+  address: z.string().trim().min(5, "Адрес").max(160),
+  phone: z.string().trim().min(6, "Телефон приюта").max(40),
+  instagram: z.string().trim().max(60).optional(),
+  capacity: z.coerce.number().int().min(1, "Сколько животных вмещает").max(5000),
+  founded: z.coerce.number().int().min(1990).max(2100),
+  about: z.string().trim().min(30, "О приюте — хотя бы пара предложений").max(1200),
+  visitHours: z.string().trim().max(80).optional(),
+  accountNote: z.string().trim().max(300).optional(),
+  contactName: z.string().trim().min(2, "Контактное лицо").max(60),
+});
+export async function createShelterDirect(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireStaff();
+  const r = DirectShelter.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: r.error.issues[0]?.message };
+  const d = r.data;
+  if (fd.get("consent") !== "on") return { error: "Подтвердите, что приют согласился на публикацию данных и фото" };
+  const sh = await db.shelter.create({
+    data: {
+      slug: `new-${Date.now().toString(36)}`, name: d.name, kind: d.kind, city: d.city, district: d.district || null, address: d.address,
+      phone: d.phone, instagram: d.instagram || null, capacity: d.capacity, animalsNow: 0, founded: d.founded, about: d.about,
+      visitHours: d.visitHours || "По договорённости", visitRules: "Встреча по предварительной записи через анкету на сайте",
+      accountNote: d.accountNote || null, contactName: d.contactName, contactEnc: encrypt(d.phone),
+      status: "published", checkDocs: true, verifiedAt: new Date(), demo: false,
+    },
+  });
+  await audit(u, "Завела приют вручную (согласие приюта получено)", sh.name);
+  revalidatePath("/shelters");
+  return { ok: true, code: sh.id, message: sh.name };
+}
+
+export async function setFundStatus(fd: FormData) {
+  const u = await requireStaff();
+  const f = await db.fundraiser.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  const ok = s(fd, "decision") === "approve";
+  if (f.status !== "moderation") return;
+  await db.fundraiser.update({ where: { id: f.id }, data: { status: ok ? "active" : "rejected" } });
+  await audit(u, ok ? "Проверила смету и опубликовала сбор" : "Отклонила сбор", f.title);
+  revalidatePath("/", "layout");
+}
+
+/** Демо-примеры можно спрятать одной кнопкой, когда на платформе появятся настоящие приюты, и вернуть для показа. */
+export async function setDemoVisible(fd: FormData) {
+  const u = await requireStaff();
+  const status = s(fd, "show") === "1" ? "published" : "hidden";
+  await db.shelter.updateMany({ where: { demo: true, status: { in: ["published", "hidden"] } }, data: { status } });
+  await db.clinic.updateMany({ where: { demo: true, status: { in: ["published", "hidden"] } }, data: { status } });
+  await audit(u, status === "hidden" ? "Скрыла все демо-примеры" : "Вернула демо-примеры", "приюты и клиники");
+  revalidatePath("/", "layout");
 }

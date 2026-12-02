@@ -7,7 +7,7 @@ import { toggleFavorite } from "@/app/me/actions";
 import { db } from "@/lib/db";
 import { PetArt, PetCard, MoreLink } from "@/components/cards";
 import { AdoptionForm } from "@/components/forms";
-import { Chip, Progress, TrustDots } from "@/components/ui";
+import { Chip, DemoBadge, Progress, TrustDots } from "@/components/ui";
 import { CITIES, ENERGY, PET_STATUS, SHELTER_KIND, SIZE, trustLevel } from "@/lib/catalog";
 import { age, date, money, parseList, pct, petNo, since } from "@/lib/format";
 
@@ -59,6 +59,7 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
     ["Подходит для первого питомца", pet.firstTimeOk],
   ];
 
+  const gallery = parseList(pet.gallery ?? "[]").filter((x) => x.startsWith("data:image/") || x.startsWith("https://")).slice(0, 4);
   return (
     <div className="container-x pt-8">
       <Link href="/pets" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-ink-500 hover:text-pine"><ArrowLeft className="size-4" /> Все питомцы</Link>
@@ -69,11 +70,19 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
           <section className="grid gap-8 md:grid-cols-[minmax(0,340px)_1fr]">
             <div className="relative mx-auto w-full max-w-[280px] md:max-w-none">
               <PetArt pet={pet} bandana={pet.status === "available" ? "#c2603a" : "#b08a4a"} className="drop-shadow-[0_30px_40px_rgba(19,39,31,0.18)]" />
+              {gallery.length > 0 && (
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {gallery.map((src, i) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <a key={i} href={src} target="_blank" rel="noreferrer"><img src={src} alt={`${pet.name}, фото ${i + 2}`} className="aspect-square w-full rounded-2xl object-cover ring-1 ring-ink/10" /></a>
+                  ))}
+                </div>
+              )}
               <p className="mt-3 text-center text-[11px] font-bold tracking-[0.2em] text-ink-400 uppercase">Паспорт {petNo(pet.number)}</p>
             </div>
             <div>
               <div className="flex items-center justify-between gap-3">
-                <Chip tone={st.tone}>{st.label}</Chip>
+                <span className="flex items-center gap-2"><Chip tone={st.tone}>{st.label}</Chip>{pet.shelter.demo && <DemoBadge />}</span>
                 <form action={toggleFavorite}>
                   <input type="hidden" name="petId" value={pet.id} />
                   <input type="hidden" name="back" value={`/pets/${pet.slug}`} />

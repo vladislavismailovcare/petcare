@@ -149,8 +149,16 @@ export async function requireOwner() {
   return u;
 }
 
-export async function requireShelter() {
+/**
+ * Кабинет приюта. Сам приют работает в своём кабинете; модератор или владелец может открыть кабинет
+ * любого приюта (?as=<id>), чтобы занести первых животных с фото, пока приют не освоился.
+ */
+export async function requireShelter(as?: string | null) {
   const u = await currentUser();
-  if (!u || u.role !== "shelter" || !u.shelterId) redirect("/login");
-  return u as CurrentUser & { shelterId: string };
+  if (u && u.role === "shelter" && u.shelterId) return u as CurrentUser & { shelterId: string };
+  if (u && isStaff(u.role) && as) {
+    const sh = await db.shelter.findUnique({ where: { id: as }, select: { id: true } });
+    if (sh) return { ...u, shelterId: sh.id } as CurrentUser & { shelterId: string };
+  }
+  redirect("/login");
 }

@@ -198,12 +198,17 @@ export function PledgeForm({ requestId, unit, left }: { requestId: string; unit:
   );
 }
 
-/* ——— Пожертвование (демо) ——— */
-export function DonateForm({ fundraiserId, account }: { fundraiserId: string; account: string }) {
+/* ——— Пожертвование: перевод напрямую на реквизиты приюта, затем «Я перевёл» ——— */
+export function DonateForm({ fundraiserId, account, demo, shelter }: { fundraiserId: string; account: string | null; demo: boolean; shelter: string }) {
   const [state, action, pending] = useActionState(donate as Action, null);
   const [amount, setAmount] = useState(5000);
+  const [copied, setCopied] = useState(false);
   if (state?.ok)
-    return <Success title="Перевод отправлен приюту" text="В демо-версии деньги не списываются. В рабочей версии платёж идёт через Kaspi Pay напрямую на счёт приюта, а вы получите отчёт о расходах, когда он будет опубликован." code={state.code} />;
+    return state.message === "pending"
+      ? <Success title="Спасибо! Перевод отмечен" text={`${shelter} сверит его с выпиской и подтвердит. После этого сумма появится в прогрессе сбора, а по номеру вы увидите отчёт с чеками.`} code={state.code} />
+      : <Success title="Готово" text="Это демо-сбор из примеров: деньги не списываются. У настоящих приютов вы переводите по их реквизитам, а приют подтверждает поступление." code={state.code} />;
+  if (!demo && !account)
+    return <p className="rounded-2xl bg-brass-50 px-4 py-3 text-[13px] leading-relaxed text-brass-700 ring-1 ring-brass-100">Приют ещё не указал реквизиты. Загляните чуть позже или помогите вещами через нужды приюта.</p>;
   return (
     <form onSubmit={keep(action)} className="grid gap-4">
       <Honeypot />
@@ -219,6 +224,14 @@ export function DonateForm({ fundraiserId, account }: { fundraiserId: string; ac
         <label className="label" htmlFor="d-amount">Сумма, ₸</label>
         <input id="d-amount" name="amount" type="number" min={100} value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="field font-bold" />
       </div>
+      {!demo && account && (
+        <div className="rounded-2xl bg-pine p-4 text-ivory">
+          <p className="text-[11px] font-bold tracking-[0.16em] text-brass-300 uppercase">1 · Переведите напрямую приюту</p>
+          <p className="mt-2 text-[15px] leading-snug font-semibold whitespace-pre-line">{account}</p>
+          <button type="button" onClick={() => { navigator.clipboard?.writeText(account).then(() => setCopied(true)).catch(() => {}); }} className="mt-3 rounded-full bg-ivory/10 px-3.5 py-1.5 text-[12.5px] font-semibold ring-1 ring-ivory/20">{copied ? "Скопировано ✓" : "Скопировать реквизиты"}</button>
+          <p className="mt-3 text-[11px] font-bold tracking-[0.16em] text-brass-300 uppercase">2 · Отметьте перевод ниже</p>
+        </div>
+      )}
       <div>
         <label className="label" htmlFor="d-name">Имя в списке поддержавших <span className="font-normal text-ink-400">(пусто — анонимно)</span></label>
         <input id="d-name" name="name" className="field" />
@@ -227,9 +240,11 @@ export function DonateForm({ fundraiserId, account }: { fundraiserId: string; ac
         <label className="label" htmlFor="d-msg">Пожелание <span className="font-normal text-ink-400">(необязательно)</span></label>
         <input id="d-msg" name="message" className="field" maxLength={200} />
       </div>
-      <p className="rounded-2xl bg-brass-50 px-4 py-3 text-[12.5px] leading-relaxed text-brass-700 ring-1 ring-brass-100">Получатель: <b>{account}</b>. Pet Care не берёт комиссию и не хранит деньги.</p>
+      <p className="rounded-2xl bg-brass-50 px-4 py-3 text-[12.5px] leading-relaxed text-brass-700 ring-1 ring-brass-100">
+        {demo ? <>Это демо-сбор из примеров: деньги не списываются.</> : <>Pet Care не принимает деньги и не берёт комиссию. Прогресс сбора растёт, когда приют подтвердит поступление.</>}
+      </p>
       <Error state={state} />
-      <Submit pending={pending}>Поддержать на {amount.toLocaleString("ru-RU")} ₸</Submit>
+      <Submit pending={pending}>{demo ? `Поддержать на ${amount.toLocaleString("ru-RU")} ₸` : `Я перевёл ${amount.toLocaleString("ru-RU")} ₸`}</Submit>
     </form>
   );
 }

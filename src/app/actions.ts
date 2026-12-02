@@ -80,17 +80,24 @@ export async function pledge(_: FormState, fd: FormData): Promise<FormState> {
   return { ok: true, code, message: `Вы закрываете ${amount} ${req.unit}. Приют увидит это сразу.` };
 }
 
-/* ——— Direct Donations: демо-перевод ——— */
+/* ——— Пожертвования. Деньги идут напрямую на Kaspi или счёт приюта, Pet Care их не принимает.
+   Человек переводит по реквизитам и сообщает «Я перевёл»; приют сверяет с выпиской и подтверждает —
+   только тогда растёт прогресс. Для демо-сборов из стартовых данных перевод засчитывается сразу. ——— */
 const DonSchema = z.object({ fundraiserId: z.string(), amount: z.coerce.number().int().min(100, "Минимум 100 ₸").max(5_000_000), name: z.string().trim().max(60).optional(), message: z.string().trim().max(200).optional() });
 export async function donate(_: FormState, fd: FormData): Promise<FormState> {
   const g = await guard(fd);
   if (g) return { error: g };
   const r = DonSchema.safeParse(Object.fromEntries(fd));
   if (!r.success) return { error: first(r.error) };
-  const f = await db.fundraiser.findUnique({ where: { id: r.data.fundraiserId } });
+  const f = await db.fundraiser.findUnique({ where: { id: r.data.fundraiserId }, include: { shelter: true } });
   if (!f || f.status !== "active") return { error: "Сбор завершён" };
   const code = trackCode("DN");
   const me = await currentUser();
+  if (!f.shelter.demo) {
+    if (!f.shelter.accountNote) return { error: "Приют ещё не указал реквизиты" };
+    await db.donation.create({ data: { code, userId: me?.id ?? null, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null, status: "pending" } });
+    return { ok: true, code, message: "pending" };
+  }
   const raised = f.raised + r.data.amount;
   await db.$transaction([
     db.donation.create({ data: { code, userId: me?.id ?? null, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null } }),

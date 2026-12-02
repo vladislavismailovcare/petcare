@@ -27,7 +27,7 @@ export default async function GuidePage({ params }: { params: Promise<{ slug: st
         <h1 className="font-display mt-6 text-[48px] leading-[0.98] font-semibold text-pine sm:text-[68px]">{g.title}</h1>
         <p className="font-display mt-6 text-[24px] leading-snug text-ink-700 italic">{g.lead}</p>
         <div className="mx-auto mt-8 inline-flex items-center gap-3 rounded-full bg-paper py-2 pr-5 pl-2 ring-1 ring-ink/5">
-          <span className="grid size-10 place-items-center rounded-full bg-pine font-display text-[18px] font-semibold text-brass-300">{g.expert.name.split(" ").map((w) => w[0]).join("")}</span>
+          <span className="grid size-10 place-items-center rounded-full bg-pine font-display text-[18px] font-semibold text-brass-300">PC</span>
           <span className="text-left text-[13px] leading-tight"><b>{g.expert.name}</b> · {g.expert.role}<span className="block text-ink-400">{g.expert.creds}</span></span>
         </div>
       </header>
@@ -64,7 +64,7 @@ export default async function GuidePage({ params }: { params: Promise<{ slug: st
         </div>
         <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
           <div className="rounded-4xl bg-brass-50 p-6 ring-1 ring-brass-100">
-            <p className="flex items-center gap-2 text-[13px] font-bold text-brass-700"><BadgeCheck className="size-4" /> Проверено экспертом</p>
+            <p className="flex items-center gap-2 text-[13px] font-bold text-brass-700"><BadgeCheck className="size-4" /> Сверено с источниками</p>
             <p className="mt-1 text-[12.5px] text-brass-700/80">Последняя проверка: {date(g.reviewed)}</p>
             <p className="mt-5 flex items-center gap-2 text-[13px] font-bold text-brass-700"><BookMarked className="size-4" /> Источники</p>
             <ul className="mt-2 space-y-2.5">

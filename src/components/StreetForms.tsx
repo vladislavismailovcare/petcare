@@ -30,12 +30,12 @@ function CityDistrict({ city, setCity }: { city: string; setCity: (c: string) =>
 }
 
 /* ——— Фото с места: сжимаем в браузере до ~900 px, чтобы отметка уходила быстро даже с мобильного ——— */
-function shrink(file: File): Promise<string> {
+export function shrink(file: File, max = 900, limit = 420_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      const k = Math.min(1, 900 / Math.max(img.width, img.height));
+      const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * k);
       c.height = Math.round(img.height * k);
@@ -43,7 +43,7 @@ function shrink(file: File): Promise<string> {
       URL.revokeObjectURL(url);
       let q = 0.72;
       let out = c.toDataURL("image/jpeg", q);
-      while (out.length > 420_000 && q > 0.35) out = c.toDataURL("image/jpeg", (q -= 0.1));
+      while (out.length > limit && q > 0.35) out = c.toDataURL("image/jpeg", (q -= 0.1));
       resolve(out);
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };

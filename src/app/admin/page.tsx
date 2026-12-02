@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { audit, requireStaff } from "@/lib/auth";
 import { decrypt, mask } from "@/lib/crypto";
 import { logout } from "@/app/actions";
-import { checkReport, closeComplaint, toggleFundUrgent, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
+import { AdminShelterForm } from "@/components/ShelterForms";
+import { checkReport, closeComplaint, setDemoVisible, setFundStatus, toggleFundUrgent, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
 import { BOOKING_KIND, BOOKING_STATUS, CLINIC_SPECIES, CLINIC_TRUST, SERVICES, clinicLevel } from "@/lib/vets";
 import { eventBySlug, jobBySlug } from "@/lib/events";
 import { CreateUser, ResetPassword } from "./UserTools";
@@ -82,17 +83,30 @@ async function Shelters({ reveal, user }: { reveal?: string; user: Awaited<Retur
   list.sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
   const revealed = reveal ? list.find((s) => s.id === reveal) : null;
   if (revealed) await audit(user, "Открыла контакт заявителя", revealed.name);
+  const demoShown = list.some((s) => s.demo && s.status === "published");
   return (
     <div className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AdminShelterForm />
+        {list.some((s) => s.demo) && (
+          <form action={setDemoVisible} className="flex items-center gap-3 text-[13px] text-ink-500">
+            <input type="hidden" name="show" value={demoShown ? "0" : "1"} />
+            Демо-примеры {demoShown ? "видны всем" : "скрыты"}
+            <button className="btn-ghost !px-4 !py-2 !text-[13px]">{demoShown ? "Скрыть все примеры" : "Показать примеры"}</button>
+          </form>
+        )}
+      </div>
       {list.map((s) => (
         <div key={s.id} className={clsx("card grid gap-5 p-6 lg:grid-cols-[1.2fr_1.6fr_auto]", s.status === "pending" && "ring-2 ring-clay")}>
           <div>
             <div className="flex flex-wrap gap-2">
               <Chip tone={s.status === "published" ? "pine" : s.status === "pending" ? "clay" : "ink"}>{s.status === "published" ? "Опубликован" : s.status === "pending" ? "Новая заявка" : "Скрыт"}</Chip>
               <Chip tone="ink">{SHELTER_KIND[s.kind]}</Chip>
+              {s.demo && <Chip tone="ink">Пример</Chip>}
             </div>
             <p className="font-display mt-3 text-[28px] leading-tight font-semibold text-pine">{s.name}</p>
             <p className="text-[13px] text-ink-500">{CITIES[s.city]}, {s.address}{s.bin && ` · БИН ${s.bin}`}</p>
+            <Link href={`/cabinet?as=${s.id}`} className="mt-1 inline-block text-[13px] font-semibold text-clay">Кабинет приюта: животные, фото, реквизиты →</Link>
             {s.contactEnc && (
               <p className="mt-2 text-[13px]">
                 {s.contactName}: {revealed?.id === s.id ? <b>{decrypt(s.contactEnc)}</b> : <>{mask(decrypt(s.contactEnc))} <Link href={`/admin?tab=shelters&reveal=${s.id}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}
@@ -279,23 +293,30 @@ async function Requests() {
 }
 
 async function Funds() {
-  const list = await db.fundraiser.findMany({ include: { shelter: true, reports: true }, orderBy: [{ urgent: "desc" }, { createdAt: "desc" }] });
+  const list = await db.fundraiser.findMany({ where: { status: { not: "rejected" } }, include: { shelter: true, reports: true }, orderBy: [{ urgent: "desc" }, { createdAt: "desc" }] });
+  list.sort((a, b) => Number(b.status === "moderation") - Number(a.status === "moderation"));
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {list.map((f) => (
-        <div key={f.id} className={clsx("card p-6", f.urgent && "ring-2 ring-clay")}>
+        <div key={f.id} className={clsx("card p-6", f.urgent && "ring-2 ring-clay", f.status === "moderation" && "ring-2 ring-brass")}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[12px] font-semibold text-ink-400">{f.shelter.name}</p>
               <p className="font-bold">{f.title}</p>
             </div>
+            {f.status === "moderation" && (
+              <div className="flex shrink-0 gap-1.5">
+                <form action={setFundStatus}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="decision" value="approve" /><button className="chip bg-pine text-ivory">Смета верна, опубликовать</button></form>
+                <form action={setFundStatus}><input type="hidden" name="id" value={f.id} /><button className="chip bg-paper ring-1 ring-ink/15">Отклонить</button></form>
+              </div>
+            )}
             {f.status === "active" && (
               <form action={toggleFundUrgent}><input type="hidden" name="id" value={f.id} />
                 <button className={clsx("chip whitespace-nowrap", f.urgent ? "bg-clay text-white" : "bg-paper ring-1 ring-ink/15")}>{f.urgent ? "● Срочно, на главной" : "Сделать срочным"}</button>
               </form>
             )}
           </div>
-          <p className="text-[13px] text-ink-500">Собрано {money(f.raised)} из {money(f.goal)}</p>
+          <p className="text-[13px] text-ink-500">{f.status === "moderation" ? <>На проверке · цель {money(f.goal)} · смета: {(JSON.parse(f.breakdown) as { label: string; amount: number }[]).map((i) => `${i.label} ${money(i.amount)}`).join("; ")}</> : <>Собрано {money(f.raised)} из {money(f.goal)}</>}</p>
           <ul className="mt-4 grid gap-2">
             {f.reports.length === 0 && <li className="text-[13px] text-ink-400">Отчёт ещё не загружен</li>}
             {f.reports.map((r) => (

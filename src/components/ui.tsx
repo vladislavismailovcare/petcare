@@ -74,6 +74,15 @@ export function Chip({ tone = "ink", children, className }: { tone?: string; chi
   return <span className={clsx("chip", TONES[tone] ?? TONES.ink, className)}>{children}</span>;
 }
 
+/** Метка демо-данных: приюты, питомцы и сборы из стартового набора показывают, как работает платформа */
+export function DemoBadge({ className, light }: { className?: string; light?: boolean }) {
+  return (
+    <span title="Демо-пример: показывает, как работает платформа. Настоящие приюты метки не имеют." className={clsx("chip !text-[11px] tracking-wide uppercase", light ? "bg-ivory/15 text-ivory" : "bg-ink/[0.07] text-ink-500", className)}>
+      Пример
+    </span>
+  );
+}
+
 export function SectionHead({
   eyebrow, title, text, href, cta, light, className,
 }: { eyebrow?: string; title: React.ReactNode; text?: string; href?: string; cta?: string; light?: boolean; className?: string }) {

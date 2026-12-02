@@ -32,7 +32,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
     db.user.findUniqueOrThrow({ where: { id: u.id } }),
     db.application.findMany({ where: { userId: u.id }, include: { pet: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
     db.pledge.findMany({ where: { userId: u.id }, include: { request: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
-    db.donation.findMany({ where: { userId: u.id }, include: { fundraiser: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
+    db.donation.findMany({ where: { userId: u.id, status: { in: ["confirmed", "pending"] } }, include: { fundraiser: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
     db.signup.findMany({ where: { userId: u.id }, include: { opportunity: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
     db.favorite.findMany({ where: { userId: u.id }, include: { pet: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
     db.session.findMany({ where: { userId: u.id, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" } }),
@@ -42,9 +42,10 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
     db.lostPost.findMany({ where: { userId: u.id }, select: { kind: true } }),
   ]);
   const clinicNames = Object.fromEntries((await db.clinic.findMany({ where: { slug: { in: bookings.filter((b) => b.kind === "vet").map((b) => b.target) } }, select: { slug: true, name: true } })).map((c) => [c.slug, c.name]));
-  const donated = donations.reduce((a, d) => a + d.amount, 0);
+  const confirmedDonations = donations.filter((d) => d.status === "confirmed");
+  const donated = confirmedDonations.reduce((a, d) => a + d.amount, 0);
   const actions = apps.length + pledges.length + donations.length + signups.length + bookings.length + street.length;
-  const k = kindness({ apps, pledges, donations, signups, street, lost, bookings });
+  const k = kindness({ apps, pledges, donations: confirmedDonations, signups, street, lost, bookings });
 
   return (
     <div className="container-x pt-10 pb-6">
@@ -152,7 +153,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
             ))}
             {donations.map((d) => (
               <Row key={d.id} icon={<Receipt className="size-4" />} kind={`Пожертвование · ${money(d.amount)}`} code={d.code} title={d.fundraiser.title} href={`/donate/${d.fundraiser.slug}`} meta={`${d.fundraiser.shelter.name} · ${dateTime(d.createdAt)}`}>
-                <Chip tone={d.fundraiser.status === "reported" ? "pine" : "brass"}>{d.fundraiser.status === "reported" ? "Отчёт с чеками опубликован" : d.fundraiser.status === "done" ? "Цель собрана, ждём отчёт" : "Сбор идёт"}</Chip>
+                {d.status === "pending" ? <Chip tone="brass">Приют сверяет перевод</Chip> : <Chip tone={d.fundraiser.status === "reported" ? "pine" : "brass"}>{d.fundraiser.status === "reported" ? "Отчёт с чеками опубликован" : d.fundraiser.status === "done" ? "Цель собрана, ждём отчёт" : "Сбор идёт"}</Chip>}
               </Row>
             ))}
             {signups.map((s) => (

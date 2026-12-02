@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { AlertTriangle, ArrowRight, ArrowUpRight, Clock, MapPin, Users } from "lucide-react";
 import type { Fundraiser, HelpRequest, Opportunity, Pet, Shelter } from "@prisma/client";
 import { PetPortrait, parseCoat } from "./PetPortrait";
-import { Chip, Icon, Progress, TrustDots } from "./ui";
+import { Chip, DemoBadge, Icon, Progress, TrustDots } from "./ui";
 import { CITIES, HELP_CATEGORY, PET_STATUS, SHELTER_KIND, SIZE, URGENCY, VOLUNTEER_KIND, WHEN, trustLevel } from "@/lib/catalog";
 import { age, daysLeft, money, num, parseList, pct, petNo, plural } from "@/lib/format";
 
@@ -14,7 +14,7 @@ export function PetArt({ pet, className, bandana }: { pet: Pick<Pet, "species" |
   return <PetPortrait species={pet.species} coat={parseCoat(pet.coat)} seed={pet.number} className={clsx("w-full", className)} title={`Портрет: ${pet.name}`} bandana={bandana} />;
 }
 
-export function PetCard({ pet, shelter }: { pet: Pet; shelter?: Pick<Shelter, "name" | "city"> }) {
+export function PetCard({ pet, shelter }: { pet: Pet; shelter?: Pick<Shelter, "name" | "city"> & { demo?: boolean } }) {
   const st = PET_STATUS[pet.status];
   const traits = parseList(pet.character).slice(0, 2);
   return (
@@ -42,6 +42,7 @@ export function PetCard({ pet, shelter }: { pet: Pet; shelter?: Pick<Shelter, "n
       {shelter && (
         <p className="mt-3 flex items-center gap-1 text-[12.5px] text-ink-400">
           <MapPin className="size-3.5" /> {shelter.name}, {CITIES[shelter.city]}
+          {shelter.demo && <DemoBadge className="ml-auto" />}
         </p>
       )}
     </Link>
@@ -60,6 +61,7 @@ export function ShelterCard({ s, pets }: { s: Shelter; pets?: number }) {
         </svg>
         <span className="absolute top-4 left-5 chip bg-paper/90 text-ink-700">{SHELTER_KIND[s.kind]}</span>
         {lvl >= 3 && <span className="absolute top-4 right-5 chip bg-brass text-paper">Проверен {lvl}/4</span>}
+        {s.demo && <DemoBadge className="absolute bottom-3 left-5 bg-paper/90" />}
       </div>
       <div className="flex flex-1 flex-col p-6">
         <h3 className="font-display text-[28px] leading-tight font-semibold text-pine">{s.name}</h3>
@@ -104,7 +106,7 @@ export function RequestCard({ r, shelter }: { r: HelpRequest; shelter: Pick<Shel
   );
 }
 
-export function FundCard({ f, shelter, pet }: { f: Fundraiser; shelter: Pick<Shelter, "name">; pet?: Pet | null }) {
+export function FundCard({ f, shelter, pet }: { f: Fundraiser; shelter: Pick<Shelter, "name"> & { demo?: boolean }; pet?: Pet | null }) {
   const p = pct(f.raised, f.goal);
   const closed = f.status === "reported" || f.status === "done";
   return (
@@ -118,7 +120,7 @@ export function FundCard({ f, shelter, pet }: { f: Fundraiser; shelter: Pick<She
       </div>
       <div className="flex flex-col">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[12.5px] font-semibold text-ink-500">{shelter.name}</span>
+          <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink-500">{shelter.name}{shelter.demo && <DemoBadge />}</span>
           {closed ? <Chip tone="pine">Отчёт опубликован</Chip> : <Chip tone="brass">Деньги идут напрямую приюту</Chip>}
         </div>
         <h3 className="font-display mt-2 text-[26px] leading-tight font-semibold text-pine">{f.title}</h3>
@@ -136,7 +138,7 @@ export function FundCard({ f, shelter, pet }: { f: Fundraiser; shelter: Pick<She
 }
 
 /** Срочный сбор: показывается первым на главной и в «Сборах», чтобы его увидели сразу */
-export function UrgentFund({ f, shelter, compact }: { f: Fundraiser; shelter: Pick<Shelter, "name" | "city">; compact?: boolean }) {
+export function UrgentFund({ f, shelter, compact }: { f: Fundraiser; shelter: Pick<Shelter, "name" | "city"> & { demo?: boolean }; compact?: boolean }) {
   const p = pct(f.raised, f.goal);
   const dl = daysLeft(f.deadline);
   return (
@@ -156,6 +158,7 @@ export function UrgentFund({ f, shelter, compact }: { f: Fundraiser; shelter: Pi
           <span className="relative flex size-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-clay opacity-75" /><span className="relative inline-flex size-2.5 rounded-full bg-clay" /></span>
           <span className="text-[12px] font-extrabold tracking-[0.2em] text-clay-200 uppercase">Срочный сбор</span>
           {dl !== null && dl >= 0 && <span className="chip bg-clay text-[11px] text-white"><AlertTriangle className="size-3.5" /> ещё {dl} {plural(dl, "день", "дня", "дней")}</span>}
+          {shelter.demo && <DemoBadge light />}
         </p>
         <h3 className={`font-display mt-3 leading-[0.95] font-semibold ${compact ? "text-[38px]" : "text-[44px] sm:text-[56px]"}`}>{f.title}</h3>
         <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-ivory/75">{f.purpose}. {shelter.name}, {CITIES[shelter.city]}.</p>

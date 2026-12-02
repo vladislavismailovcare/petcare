@@ -5,7 +5,7 @@ import clsx from "clsx";
 import { ArrowLeft, AtSign, BadgeCheck, Check, CreditCard, Languages, MapPin, MessageCircle, Phone, ShieldCheck, Siren, Star, Stethoscope, X } from "lucide-react";
 import { db } from "@/lib/db";
 import { CityMap } from "@/components/Maps";
-import { Chip, SectionHead, TrustSeal } from "@/components/ui";
+import { Chip, DemoBadge, SectionHead, TrustSeal } from "@/components/ui";
 import { ReviewForm, VetBookingForm } from "@/components/BookingForms";
 import { ComplaintForm } from "@/components/forms";
 import { CITIES } from "@/lib/catalog";
@@ -65,6 +65,7 @@ export default async function ClinicPage({ params, searchParams }: { params: Pro
                 </span>
                 {c.emergency && <Chip tone="clay"><Siren className="size-3.5" /> Экстренные без записи</Chip>}
                 <Chip className="bg-paper/80">С {c.founded} года</Chip>
+                {c.demo && <DemoBadge className="bg-paper/80" />}
               </div>
               <h1 className="font-display mt-4 text-[54px] leading-[0.92] font-semibold text-pine sm:text-[84px]">{c.name}</h1>
               <p className="mt-4 flex items-start gap-1.5 text-[15px] text-ink-700"><MapPin className="mt-0.5 size-4 shrink-0" /> <span>{CITIES[c.city]}, {c.address}{c.district && <span className="text-ink-500"> · {c.district}</span>}{c.landmark && <span className="block text-[13px] text-ink-500">{c.landmark}</span>}</span></p>

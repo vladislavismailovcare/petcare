@@ -5,7 +5,7 @@ import { AlertTriangle, BadgeCheck, Clock, House, MapPin, Phone, Siren, Star, St
 import { db } from "@/lib/db";
 import { FilterGroup, PageHero, Toggle, hrefWith, type Params } from "@/components/FilterBar";
 import { CityMap } from "@/components/Maps";
-import { Chip, Empty } from "@/components/ui";
+import { Chip, DemoBadge, Empty } from "@/components/ui";
 import { CITIES } from "@/lib/catalog";
 import { CLINIC_SPECIES, CLINIC_TRUST, RED_FLAGS, SERVICES, clinicLevel, openState, parseJSON, ratingOf, type Hours } from "@/lib/vets";
 import { money, plural } from "@/lib/format";
@@ -115,6 +115,7 @@ export default async function VetsPage({ searchParams }: { searchParams: Promise
                               <span className={clsx("size-2 rounded-full", c.state.open ? "bg-pine animate-pulse" : "bg-ink-300")} /> {c.state.text}
                             </span>
                             {c.emergency && <Chip tone="clay"><Siren className="size-3.5" /> Экстренные без записи</Chip>}
+                            {c.demo && <DemoBadge />}
                           </div>
                           <h2 className="font-display mt-3 text-[30px] leading-none font-semibold text-pine">
                             <Link href={`/vets/${c.slug}`} className="after:absolute after:inset-0">{c.name}</Link>

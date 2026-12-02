@@ -23,7 +23,7 @@ export default function CommunityPage() {
       <PageHero
         eyebrow="Social Campaigns · Community · Education"
         title={<>Меняем отношение <span className="italic font-medium text-clay">вместе</span></>}
-        text="Кампании о бездомных животных и усыновлении, события рядом с домом и сообщества, в которых помогать — привычка, а не порыв."
+        text="Кампании о бездомных животных и усыновлении, события рядом с домом и сообщества, в которых помогать — привычка, а не порыв. Сейчас здесь демо-примеры: настоящие события появятся вместе с партнёрами."
       />
 
       <section className="container-x">

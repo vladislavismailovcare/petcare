@@ -5,7 +5,7 @@ import { ArrowLeft, BadgeCheck, CheckCircle2, Clock, FileText } from "lucide-rea
 import { db } from "@/lib/db";
 import { PetArt } from "@/components/cards";
 import { ComplaintForm, DonateForm } from "@/components/forms";
-import { Chip, Progress, TrustDots } from "@/components/ui";
+import { Chip, DemoBadge, Progress, TrustDots } from "@/components/ui";
 import { CITIES } from "@/lib/catalog";
 import { date, daysLeft, money, num, pct, plural, since } from "@/lib/format";
 
@@ -19,9 +19,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function FundPage({ params }: { params: Promise<{ slug: string }> }) {
   const f = await db.fundraiser.findUnique({
     where: { slug: (await params).slug },
-    include: { shelter: true, pet: true, donations: { orderBy: { createdAt: "desc" }, take: 8 }, reports: { orderBy: { createdAt: "asc" } } },
+    include: { shelter: true, pet: true, donations: { where: { status: "confirmed" }, orderBy: { createdAt: "desc" }, take: 8 }, reports: { orderBy: { createdAt: "asc" } } },
   });
-  if (!f || f.shelter.status !== "published" || f.status === "moderation") notFound();
+  if (!f || f.shelter.status !== "published" || f.status === "moderation" || f.status === "rejected") notFound();
   const plan = JSON.parse(f.breakdown) as { label: string; amount: number }[];
   const spent = f.reports.reduce((a, r) => a + r.amount, 0);
   const active = f.status === "active";
@@ -40,6 +40,7 @@ export default async function FundPage({ params }: { params: Promise<{ slug: str
             <div>
               {active && f.urgent && <Chip tone="clay" className="mr-2 !bg-clay !text-white">Срочный сбор</Chip>}
               {active ? <Chip tone="clay">Идёт сбор{dl !== null && dl >= 0 && ` · ещё ${dl} ${plural(dl, "день", "дня", "дней")}`}</Chip> : f.status === "reported" ? <Chip tone="pine"><CheckCircle2 className="size-3.5" /> Цель достигнута, отчёт опубликован</Chip> : <Chip tone="brass">Цель достигнута, ждём отчёт</Chip>}
+              {f.shelter.demo && <DemoBadge className="ml-2" />}
               <h1 className="font-display mt-4 text-[48px] leading-[0.98] font-semibold text-pine sm:text-[60px]">{f.title}</h1>
               <Link href={`/shelters/${f.shelter.slug}`} className="mt-3 inline-flex items-center gap-3 text-[14.5px] text-ink-700 hover:text-pine">{f.shelter.name}, {CITIES[f.shelter.city]} <TrustDots flags={f.shelter} /></Link>
             </div>
@@ -106,8 +107,8 @@ export default async function FundPage({ params }: { params: Promise<{ slug: str
             {active ? (
               <>
                 <p className="font-display text-[32px] leading-tight font-semibold text-pine">Поддержать сбор</p>
-                <p className="mt-1.5 mb-6 text-[13.5px] text-ink-500">До {f.deadline ? date(f.deadline) : "закрытия"}. Отчёт придёт по номеру перевода.</p>
-                <DonateForm fundraiserId={f.id} account={f.shelter.accountNote ?? f.shelter.name} />
+                <p className="mt-1.5 mb-6 text-[13.5px] text-ink-500">До {f.deadline ? date(f.deadline) : "закрытия"}. Деньги идут напрямую приюту, отчёт с чеками — по номеру перевода.</p>
+                <DonateForm fundraiserId={f.id} account={f.shelter.accountNote} demo={f.shelter.demo} shelter={f.shelter.name} />
               </>
             ) : (
               <>

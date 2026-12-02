@@ -34,7 +34,8 @@ model Shelter {
   visitHours  String
   visitRules  String
   bin         String? // БИН организации (для юрлиц)
-  accountNote String? // куда уходят пожертвования: реквизиты приюта
+  accountNote String? // куда уходят пожертвования: реквизиты приюта (Kaspi / счёт), заполняет сам приют
+  demo        Boolean @default(false) // демо-пример из стартовых данных, помечается «Пример»
   hue         Int     @default(150)
 
   // уровни проверки: 1 документы, 2 выезд модератора, 3 отчёты о расходах, 4 рекомендация сообщества
@@ -67,6 +68,7 @@ model Pet {
   breed        String        @default("Метис")
   coat         String // JSON: { base, accent, pattern, ears } для иллюстрированного портрета
   photoUrl     String?
+  gallery      String? // JSON: string[] — дополнительные фото от приюта
   story        String
   character    String // JSON: string[]
   energy       Int           @default(2) // 1 спокойный, 2 умеренный, 3 активный
@@ -195,6 +197,7 @@ model Donation {
   amount       Int
   name         String? // пусто — анонимно
   message      String?
+  status       String     @default("confirmed") // pending (человек сообщил о переводе) | confirmed (приют подтвердил) | rejected
   createdAt    DateTime   @default(now())
 }
 
@@ -322,6 +325,7 @@ model Clinic {
   id          String  @id @default(cuid())
   slug        String  @unique
   name        String
+  demo        Boolean @default(false) // демо-пример из стартовых данных
   city        String
   district    String?
   address     String

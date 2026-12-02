@@ -133,6 +133,7 @@ async function main() {
     await ensureStreet();
     await ensureDemoMember();
     await ensureUrgent();
+    await ensureDemoFlags();
     return;
   }
   // очищаем в порядке зависимостей
@@ -284,7 +285,14 @@ async function main() {
   await ensureStreet();
   await ensureDemoMember();
   await ensureUrgent();
+  await ensureDemoFlags();
   console.log(`✓ ${SHELTERS.length} приютов, ${PETS.length} животных, ${REQ.length} запросов, ${FUND.length} сборов, ${OPP.length} волонтёрских задач`);
+}
+
+/** Всё, что пришло из стартовых данных, помечается «Пример». Настоящие приюты и клиники, добавленные позже, не затрагиваются. */
+async function ensureDemoFlags() {
+  await db.shelter.updateMany({ where: { slug: { in: SHELTERS.map((s) => s.slug) }, demo: false }, data: { demo: true } });
+  await db.clinic.updateMany({ where: { slug: { in: CLINICS.map((c) => c.slug) }, demo: false }, data: { demo: true } });
 }
 
 /** Ветклиники с отзывами. Добавляются и в уже заполненную базу, если клиник там ещё нет. */

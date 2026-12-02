@@ -21,8 +21,8 @@ export default async function CarePage({ searchParams }: { searchParams: Promise
     <>
       <PageHero
         eyebrow="Responsible Ownership · Expert Guides · Education"
-        title={<>Знания, за которые <span className="italic font-medium text-clay">ручается специалист</span></>}
-        text="Каждый материал написан ветеринаром, кинологом, фелинологом или юристом и опирается на источники: WSAVA, ISFM, ASPCA, закон РК. Под статьёй — имя эксперта, дата проверки и ссылки."
+        title={<>Знания, за которыми <span className="italic font-medium text-clay">стоят источники</span></>}
+        text="Каждый материал опирается на открытые рекомендации WSAVA, International Cat Care, ASPCA и закон РК. Под статьёй — дата сверки и список источников. Материалы не заменяют консультацию ветврача."
         aside={
           <div className="flex items-center gap-4 rounded-4xl bg-brass-50 p-6 ring-1 ring-brass-100">
             <BookOpenCheck className="size-10 shrink-0 text-brass-700" />

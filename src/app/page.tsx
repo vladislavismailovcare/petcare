@@ -270,7 +270,7 @@ export default async function Home() {
 
       {/* ——— ЗНАНИЯ ——— */}
       <section className="container-x py-16">
-        <SectionHead eyebrow="Responsible Ownership · Expert Guides" title={L("Знать — тоже помогать")} text="Материалы ветеринаров, кинологов и юристов. Под каждым — имя эксперта и ссылки на источники: WSAVA, ISFM, закон РК." href="/care" cta="Все материалы" />
+        <SectionHead eyebrow="Responsible Ownership · Expert Guides" title={L("Знать — тоже помогать")} text="Короткие материалы по рекомендациям WSAVA, International Cat Care и закону РК. Под каждым — источники и дата сверки." href="/care" cta="Все материалы" />
         <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr_1fr]">
           <Link href="/ready" className="group relative flex min-h-[320px] flex-col overflow-hidden rounded-4xl bg-clay p-8 text-ivory">
             <Sparkles className="size-7 text-clay-200" />

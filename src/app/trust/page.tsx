@@ -92,8 +92,8 @@ export default function TrustPage() {
             <h3 className="font-display mt-3 text-[34px] leading-tight font-semibold text-pine">Только достоверные источники</h3>
           </div>
           <p className="text-[15px] leading-relaxed text-ink-700">
-            Материалы пишут и проверяют ветеринары, кинологи, фелинологи и юристы. Под каждым — имя эксперта, его квалификация, дата последней
-            проверки и источники: WSAVA (вакцинация), International Cat Care / ISFM, ASPCA, RSPCA, AAHA, FEDIAF и Закон РК «Об ответственном
+            Материалы готовит редакция Pet Care по открытым рекомендациям профессиональных организаций. Под каждым — дата последней
+            сверки и источники: WSAVA (вакцинация), International Cat Care / ISFM, ASPCA, RSPCA, AAHA, FEDIAF и Закон РК «Об ответственном
             обращении с животными». Без источника материал не публикуется.
           </p>
         </div>

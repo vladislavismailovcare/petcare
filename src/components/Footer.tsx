@@ -5,7 +5,7 @@ import { t, type Lang } from "@/lib/i18n";
 
 const COLS = [
   { title: "Действовать", links: [["/pets", "Взять питомца"], ["/help", "Помочь вещами"], ["/donate", "Поддержать сбор"], ["/volunteer", "Стать волонтёром"]] },
-  { title: "Знать", links: [["/ready", "Симулятор владельца"], ["/care", "Гайды экспертов"], ["/animals", "Все животные: корм и уход"], ["/vets", "Ветклиники"], ["/street", "Бездомные рядом · ОСВВ"], ["/lost", "Потерялся / Нашёл"], ["/events", "Выставки и события"], ["/community", "Сообщество"], ["/shelters", "Реестр приютов"]] },
+  { title: "Знать", links: [["/ready", "Симулятор владельца"], ["/care", "Гайды по уходу"], ["/animals", "Все животные: корм и уход"], ["/vets", "Ветклиники"], ["/street", "Бездомные рядом · ОСВВ"], ["/lost", "Потерялся / Нашёл"], ["/events", "Выставки и события"], ["/community", "Сообщество"], ["/shelters", "Реестр приютов"]] },
   { title: "Доверие", links: [["/trust", "Как мы проверяем"], ["/track", "Статус по номеру"], ["/for-shelters", "Для приютов и клиник"], ["/login", "Вход и регистрация"]] },
 ];
 
@@ -41,7 +41,7 @@ export function Footer({ lang = "ru" }: { lang?: Lang }) {
       </div>
       <div className="container-x flex flex-col gap-2 border-t border-ivory/10 py-6 text-[12.5px] text-ivory/45 sm:flex-row sm:justify-between">
         <span>{L("© 2026 Pet Care · Designthon · команда Aureon")}</span>
-        <span>{L("Демо-версия: приюты, животные и люди вымышлены")}</span>
+        <span>{L("Карточки с меткой «Пример» — демо-данные для показа платформы")}</span>
       </div>
     </footer>
   );

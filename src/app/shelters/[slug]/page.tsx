@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { FundCard, OpportunityCard, PetCard, RequestCard } from "@/components/cards";
 import { ComplaintForm } from "@/components/forms";
 import { CityMap } from "@/components/Maps";
-import { Chip, SectionHead, TrustSeal } from "@/components/ui";
+import { Chip, DemoBadge, SectionHead, TrustSeal } from "@/components/ui";
 import { CITIES, SHELTER_KIND, TRUST_LEVELS, trustLevel } from "@/lib/catalog";
 import { date, money, num } from "@/lib/format";
 
@@ -42,7 +42,7 @@ export default async function ShelterPage({ params }: { params: Promise<{ slug: 
           <Link href="/shelters" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-ink-500 hover:text-pine"><ArrowLeft className="size-4" /> Реестр приютов</Link>
           <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_auto] lg:items-end">
             <div>
-              <Chip tone="ink" className="bg-paper/80">{SHELTER_KIND[s.kind]} · с {s.founded} года</Chip>
+              <Chip tone="ink" className="bg-paper/80">{SHELTER_KIND[s.kind]} · с {s.founded} года</Chip>{s.demo && <DemoBadge className="ml-2 bg-paper/80" />}
               <h1 className="font-display mt-4 text-[56px] leading-[0.92] font-semibold text-pine sm:text-[88px]">{s.name}</h1>
               <p className="mt-4 flex items-center gap-1.5 text-[15px] text-ink-700"><MapPin className="size-4" /> {CITIES[s.city]}, {s.address}</p>
               <p className="mt-5 max-w-2xl text-[16.5px] leading-relaxed text-ink-700">{s.about}</p>
