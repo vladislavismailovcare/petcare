@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LogOut, Printer } from "lucide-react";
 import { db } from "@/lib/db";
-import { requireShelter } from "@/lib/auth";
+import { DEMO_DENIED, isDemoCode, isDemoUser, requireShelter } from "@/lib/auth";
 import { decrypt } from "@/lib/crypto";
 import { logout } from "@/app/actions";
 import { addReport, closeRequest, confirmDonation, createRequest, receivePledge, setApplicationStatus, setPetStatus, setRequisites } from "./actions";
@@ -20,6 +20,9 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
   const u = await requireShelter(asParam);
   // модератор или владелец работает в кабинете приюта от его имени: во все формы уходит скрытое поле as
   const as = u.role === "shelter" ? undefined : u.shelterId;
+  const demo = isDemoUser(u);
+  // демо-вход общий: контакты настоящих людей, оставивших анкету на демо-питомца, ему не показываем
+  const contact = (code: string, enc: string) => (demo && !isDemoCode(code) ? "скрыт в демо-доступе" : decrypt(enc));
   const As = () => (as ? <input type="hidden" name="as" value={as} /> : null);
   const sh = await db.shelter.findUniqueOrThrow({
     where: { id: u.shelterId },
@@ -41,6 +44,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
           <Link href="/admin?tab=shelters" className="font-semibold text-clay">← К модерации</Link>
         </div>
       )}
+      {demo && <p className="mb-6 rounded-3xl bg-ivory px-5 py-4 text-[13.5px] text-ink-500 ring-1 ring-ink/10"><b className="text-ink">Демо-доступ.</b> {DEMO_DENIED} Можно смотреть разделы и менять статусы демо-анкет.</p>}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow text-clay">Кабинет приюта</p>
@@ -84,6 +88,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
             <As />
             <p className="font-display text-[26px] font-semibold text-pine">Реквизиты</p>
             <p className="-mt-2 text-[12.5px] text-ink-500">Их видят люди на странице сбора и переводят напрямую вам. Pet Care деньги не принимает и комиссию не берёт.</p>
+            {sh.accountNotePending && <p className="rounded-2xl bg-brass-50 p-3 text-[12.5px] text-brass-700 ring-1 ring-brass-100">Новые реквизиты «{sh.accountNotePending}» ждут подтверждения модератором. До этого на сайте остаются прежние.</p>}
             <textarea name="accountNote" rows={3} defaultValue={sh.accountNote ?? ""} maxLength={300} className="field resize-none" placeholder={"Kaspi Gold: +7 7__ ___ __ __ (Имя Ф.)\nили IBAN KZ… в банке …, получатель …"} />
             <button className="btn-dark">Сохранить реквизиты</button>
           </form>
@@ -105,7 +110,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
                 </div>
                 <p className="mt-2 text-[13.5px] text-ink-700">{HOUSING[a.housing]} · {EXPERIENCE[a.experience]} · {a.family}</p>
                 {a.message && <p className="mt-1 text-[13.5px] text-ink-500 italic">«{a.message}»</p>}
-                <p className="mt-2 text-[13px]"><span className="text-ink-400">{CHANNEL[a.channel]}:</span> <b>{decrypt(a.contactEnc)}</b> <span className="text-ink-400">· № {a.code}</span></p>
+                <p className="mt-2 text-[13px]"><span className="text-ink-400">{CHANNEL[a.channel]}:</span> <b>{contact(a.code, a.contactEnc)}</b> <span className="text-ink-400">· № {a.code}</span></p>
               </div>
               <form action={setApplicationStatus} className="grid gap-2"><As />
                 <input type="hidden" name="id" value={a.id} />
@@ -129,7 +134,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
               <div>
                 <p className="font-bold">{p.name} · {p.amount} {p.r.unit}</p>
                 <p className="text-[13px] text-ink-500">{p.r.title} · {PLEDGE_WAY[p.way]}</p>
-                <p className="text-[13px]">{decrypt(p.contactEnc)}</p>
+                <p className="text-[13px]">{contact(p.code, p.contactEnc)}</p>
               </div>
               <form action={receivePledge}><As /><input type="hidden" name="id" value={p.id} /><button className="btn-dark !px-4 !py-2.5 !text-[13px]">Получили</button></form>
             </div>

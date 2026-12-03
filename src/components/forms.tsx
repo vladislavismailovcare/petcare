@@ -331,7 +331,7 @@ export function ShelterForm() {
       <div><label className="label">О приюте</label><textarea name="about" rows={4} className="field resize-none" placeholder="Кого принимаете, как лечите, какая помощь нужна чаще всего" required /></div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div><label className="label">Контактное лицо</label><input name="contactName" className="field" required /></div>
-        <div><label className="label">Телефон</label><input name="phone" className="field" required inputMode="tel" /></div>
+        <div><label className="label">Телефон приюта <span className="font-normal text-ink-400">(появится на странице после проверки)</span></label><input name="phone" className="field" required inputMode="tel" /></div>
       </div>
       <Consent text="Согласен(на) на обработку данных и проверку документов организации модератором Pet Care." />
       <Error state={state} />

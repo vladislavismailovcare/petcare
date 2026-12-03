@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import { SESSION_COOKIE, currentUser, logEvent, requireUser } from "@/lib/auth";
+import { DEMO_DENIED, SESSION_COOKIE, currentUser, isDemoUser, logEvent, requireUser } from "@/lib/auth";
 import { password } from "@/lib/validators";
 import type { FormState } from "@/app/actions";
 
@@ -15,6 +15,7 @@ const first = (e: z.ZodError) => e.issues[0]?.message ?? "Проверьте п�
 const Profile = z.object({ name: z.string().trim().min(2, "Как к вам обращаться?").max(60), city: z.string().max(20).optional() });
 export async function updateProfile(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
+  if (isDemoUser(u)) return { error: DEMO_DENIED };
   const r = Profile.safeParse(Object.fromEntries(fd));
   if (!r.success) return { error: first(r.error) };
   await db.user.update({ where: { id: u.id }, data: { name: r.data.name, city: r.data.city || null } });
@@ -26,6 +27,8 @@ export async function updateProfile(_: FormState, fd: FormData): Promise<FormSta
 const Pw = z.object({ current: z.string().min(1, "Введите текущий пароль"), password, password2: z.string() }).refine((d) => d.password === d.password2, { message: "Новые пароли не совпадают" });
 export async function changePassword(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
+  // иначе любой гость сменит пароль демо-аккаунта и закроет вход жюри
+  if (isDemoUser(u)) return { error: DEMO_DENIED };
   const r = Pw.safeParse(Object.fromEntries(fd));
   if (!r.success) return { error: first(r.error) };
   const user = await db.user.findUniqueOrThrow({ where: { id: u.id } });
@@ -43,6 +46,7 @@ export async function changePassword(_: FormState, fd: FormData): Promise<FormSt
 /* ——— устройства ——— */
 export async function endSession(fd: FormData) {
   const u = await requireUser();
+  if (isDemoUser(u)) return;
   const id = String(fd.get("id") ?? "");
   if (id === u.sessionId) return;
   const s = await db.session.findFirst({ where: { id, userId: u.id } });
@@ -53,6 +57,7 @@ export async function endSession(fd: FormData) {
 }
 export async function endOtherSessions() {
   const u = await requireUser();
+  if (isDemoUser(u)) return;
   const { count } = await db.session.deleteMany({ where: { userId: u.id, id: { not: u.sessionId } } });
   if (count) await logEvent("security", u, "Выход на всех других устройствах", `сеансов: ${count}`);
   revalidatePath("/me");
@@ -61,7 +66,8 @@ export async function endOtherSessions() {
 /* ——— избранное ——— */
 export async function toggleFavorite(fd: FormData) {
   const petId = String(fd.get("petId") ?? "");
-  const back = String(fd.get("back") ?? "/pets");
+  const raw = String(fd.get("back") ?? "/pets");
+  const back = /^\/[\w\-/%.]*$/.test(raw) && !raw.startsWith("//") ? raw : "/pets";
   const u = await currentUser();
   if (!u) redirect(`/login?next=${encodeURIComponent(back)}&why=fav`);
   const pet = await db.pet.findUnique({ where: { id: petId } });
@@ -76,7 +82,8 @@ export async function toggleFavorite(fd: FormData) {
 /* ——— привязать номера, полученные до входа (хранятся в браузере) ——— */
 export async function claimCodes(codes: string[]) {
   const u = await currentUser();
-  if (!u) return 0;
+  // номера из браузера человека не привязываем к общему демо-аккаунту: их увидел бы любой гость
+  if (!u || isDemoUser(u)) return 0;
   const list = codes.filter((c) => /^(AD|PL|DN|VL|VT|EV|JB|ST|LF)-[A-Z0-9-]{4,16}$/.test(c)).slice(0, 50);
   if (!list.length) return 0;
   const where = { code: { in: list }, userId: null };
@@ -101,6 +108,7 @@ export async function claimCodes(codes: string[]) {
 export async function deleteAccount(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
   if (u.role !== "member") return { error: "Аккаунт команды или приюта удаляет владелец платформы" };
+  if (isDemoUser(u)) return { error: DEMO_DENIED };
   const user = await db.user.findUniqueOrThrow({ where: { id: u.id } });
   if (!verifyPassword(String(fd.get("password") ?? ""), user.passwordHash)) return { error: "Пароль указан неверно" };
   if (String(fd.get("confirm") ?? "") !== "on") return { error: "Подтвердите удаление" };

@@ -5,23 +5,38 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { encrypt, trackCode } from "@/lib/crypto";
-import { currentUser, register, signIn, signOut } from "@/lib/auth";
+import { currentUser, isDemoUser, register, signIn, signOut } from "@/lib/auth";
 import { homeFor } from "@/lib/roles";
 import { password } from "@/lib/validators";
 
 export type FormState = { ok?: boolean; error?: string; code?: string; message?: string } | null;
 
 /* защита от спама: honeypot + ограничение частоты с одного адреса */
+const WINDOW = 10 * 60_000;
+async function clientIp() {
+  const h = await headers();
+  // на Vercel x-real-ip ставит сам хостинг, подделать его из браузера нельзя
+  return h.get("x-real-ip")?.trim() || h.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+}
+/** true — лимит исчерпан. Старые адреса вычищаются, чтобы память сервера не росла бесконечно. */
+function overLimit(map: Map<string, number[]>, ip: string, max: number) {
+  const now = Date.now();
+  if (map.size > 5000) for (const [k, v] of map) if (!v.length || now - v[v.length - 1] > WINDOW) map.delete(k);
+  const list = (map.get(ip) ?? []).filter((t) => now - t < WINDOW);
+  if (list.length >= max) return true;
+  list.push(now);
+  map.set(ip, list);
+  return false;
+}
 const hits = new Map<string, number[]>();
 async function guard(fd: FormData) {
   if (String(fd.get("website") ?? "")) return "Ошибка отправки";
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  const now = Date.now();
-  const list = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
-  if (list.length >= 12) return "Слишком много заявок подряд. Попробуйте через 10 минут.";
-  list.push(now);
-  hits.set(ip, list);
-  return null;
+  return overLimit(hits, await clientIp(), 12) ? "Слишком много заявок подряд. Попробуйте через 10 минут." : null;
+}
+/** Кому привязать заявку. Общий демо-аккаунт не получает чужие заявки: иначе их увидит любой гость. */
+async function ownerId() {
+  const me = await currentUser();
+  return me && !isDemoUser(me) ? me.id : null;
 }
 const consent = z.literal("on", { error: "Нужно согласие на обработку данных" });
 const contact = z.string().trim().min(5, "Укажите телефон или ник в Telegram").max(60);
@@ -48,10 +63,10 @@ export async function applyForPet(_: FormState, fd: FormData): Promise<FormState
   const pet = await db.pet.findUnique({ where: { id: r.data.petId } });
   if (!pet || pet.status === "adopted") return { error: "Этот питомец уже нашёл дом" };
   const code = trackCode("AD");
-  const me = await currentUser();
+  const uid = await ownerId();
   await db.application.create({
     data: {
-      code, userId: me?.id ?? null, petId: pet.id, name: r.data.name, contactEnc: encrypt(r.data.contact), channel: r.data.channel, city: r.data.city,
+      code, userId: uid, petId: pet.id, name: r.data.name, contactEnc: encrypt(r.data.contact), channel: r.data.channel, city: r.data.city,
       housing: r.data.housing, experience: r.data.experience, family: r.data.family, readiness: r.data.readiness || null, message: r.data.message || null,
     },
   });
@@ -70,9 +85,9 @@ export async function pledge(_: FormState, fd: FormData): Promise<FormState> {
   const left = req.needed - req.covered;
   const amount = Math.min(r.data.amount, Math.max(left, 1));
   const code = trackCode("PL");
-  const me = await currentUser();
+  const uid = await ownerId();
   await db.$transaction([
-    db.pledge.create({ data: { code, userId: me?.id ?? null, requestId: req.id, name: r.data.name, contactEnc: encrypt(r.data.contact), amount, way: r.data.way } }),
+    db.pledge.create({ data: { code, userId: uid, requestId: req.id, name: r.data.name, contactEnc: encrypt(r.data.contact), amount, way: r.data.way } }),
     db.helpRequest.update({ where: { id: req.id }, data: { status: "progress" } }),
     db.helpUpdate.create({ data: { requestId: req.id, kind: "info", text: `${r.data.name.split(" ")[0]} обещает закрыть ${amount} ${req.unit}` } }),
   ]);
@@ -92,15 +107,15 @@ export async function donate(_: FormState, fd: FormData): Promise<FormState> {
   const f = await db.fundraiser.findUnique({ where: { id: r.data.fundraiserId }, include: { shelter: true } });
   if (!f || f.status !== "active") return { error: "Сбор завершён" };
   const code = trackCode("DN");
-  const me = await currentUser();
+  const uid = await ownerId();
   if (!f.shelter.demo) {
     if (!f.shelter.accountNote) return { error: "Приют ещё не указал реквизиты" };
-    await db.donation.create({ data: { code, userId: me?.id ?? null, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null, status: "pending" } });
+    await db.donation.create({ data: { code, userId: uid, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null, status: "pending" } });
     return { ok: true, code, message: "pending" };
   }
   const raised = f.raised + r.data.amount;
   await db.$transaction([
-    db.donation.create({ data: { code, userId: me?.id ?? null, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null } }),
+    db.donation.create({ data: { code, userId: uid, fundraiserId: f.id, amount: r.data.amount, name: r.data.name || null, message: r.data.message || null } }),
     db.fundraiser.update({ where: { id: f.id }, data: { raised, donors: { increment: 1 }, status: raised >= f.goal ? "done" : "active" } }),
   ]);
   revalidatePath(`/donate/${f.slug}`);
@@ -117,9 +132,9 @@ export async function signup(_: FormState, fd: FormData): Promise<FormState> {
   const o = await db.opportunity.findUnique({ where: { id: r.data.opportunityId } });
   if (!o || o.status !== "open" || o.taken >= o.spots) return { error: "Места закончились — посмотрите другие задачи" };
   const code = trackCode("VL");
-  const me = await currentUser();
+  const uid = await ownerId();
   await db.$transaction([
-    db.signup.create({ data: { code, userId: me?.id ?? null, opportunityId: o.id, name: r.data.name, contactEnc: encrypt(r.data.contact), skills: r.data.skills ?? "" } }),
+    db.signup.create({ data: { code, userId: uid, opportunityId: o.id, name: r.data.name, contactEnc: encrypt(r.data.contact), skills: r.data.skills ?? "" } }),
     db.opportunity.update({ where: { id: o.id }, data: { taken: { increment: 1 } } }),
   ]);
   revalidatePath("/volunteer");
@@ -144,7 +159,7 @@ const ShelterSchema = z.object({
   city: z.string().min(1),
   address: z.string().trim().min(5, "Адрес приюта").max(160),
   capacity: z.coerce.number().int().min(1, "Сколько животных вмещает?").max(5000),
-  bin: z.string().trim().max(12).optional(),
+  bin: z.string().trim().regex(/^\d{12}$/, "БИН — 12 цифр").optional().or(z.literal("")),
   about: z.string().trim().min(30, "Расскажите о приюте хотя бы в паре предложений").max(1200),
   contactName: name, phone: contact, consent,
 });
@@ -170,13 +185,7 @@ export async function applyShelter(_: FormState, fd: FormData): Promise<FormStat
 const authHits = new Map<string, number[]>();
 async function authGuard(fd: FormData) {
   if (String(fd.get("website") ?? "")) return "Ошибка отправки";
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  const now = Date.now();
-  const list = (authHits.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
-  if (list.length >= 20) return "Слишком много попыток входа с этого устройства. Подождите 10 минут.";
-  list.push(now);
-  authHits.set(ip, list);
-  return null;
+  return overLimit(authHits, await clientIp(), 20) ? "Слишком много попыток входа с этого устройства. Подождите 10 минут." : null;
 }
 /** Переход только на свои страницы, чтобы ссылкой ?next= нельзя было увести на чужой сайт */
 const safeNext = (v: FormDataEntryValue | null) => {
@@ -236,16 +245,19 @@ export async function bookVet(_: FormState, fd: FormData): Promise<FormState> {
   if (!r.success) return { error: first(r.error) };
   const c = await db.clinic.findUnique({ where: { id: r.data.clinicId } });
   if (!c || c.status !== "published") return { error: "Клиника сейчас не принимает записи через Pet Care" };
+  // день и время должны быть из расписания клиники на ближайшие 7 дней (как в форме), а не любые
+  const { bookingDays, parseJSON } = await import("@/lib/vets");
+  const day = bookingDays(parseJSON(c.hours, [] as Parameters<typeof bookingDays>[0]), c.allDay).find((d) => d.iso === r.data.date);
+  if (!day) return { error: "Запись открыта на ближайшие 7 дней" };
+  if (!day.slots.includes(r.data.slot)) return { error: "Это время уже прошло или клиника в это время закрыта. Выберите другое." };
   const when = new Date(`${r.data.date}T${r.data.slot}:00+05:00`);
-  if (when.getTime() < Date.now() - 30 * 60_000) return { error: "Это время уже прошло, выберите другое" };
-  if (when.getTime() > Date.now() + 15 * 86_400_000) return { error: "Запись открыта на ближайшие 7 дней" };
   const busy = await db.booking.count({ where: { kind: "vet", target: c.slug, date: when, status: { in: ["new", "confirmed"] } } });
   if (busy >= 2) return { error: "Это время только что заняли. Выберите соседний слот." };
   const code = trackCode("VT");
-  const me = await currentUser();
+  const uid = await ownerId();
   await db.booking.create({
     data: {
-      code, kind: "vet", target: c.slug, userId: me?.id ?? null, name: r.data.name, contactEnc: encrypt(r.data.contact), channel: r.data.channel,
+      code, kind: "vet", target: c.slug, userId: uid, name: r.data.name, contactEnc: encrypt(r.data.contact), channel: r.data.channel,
       petName: r.data.petName, species: r.data.species, service: r.data.service, date: when, slot: r.data.slot,
       note: [r.data.fromShelter === "on" ? "Животное из приюта (скидка)" : "", r.data.note ?? ""].filter(Boolean).join(" · ") || null,
     },
@@ -271,14 +283,14 @@ export async function reviewClinic(_: FormState, fd: FormData): Promise<FormStat
   if (!r.success) return { error: first(r.error) };
   const c = await db.clinic.findUnique({ where: { id: r.data.clinicId } });
   if (!c) return { error: "Клиника не найдена" };
-  const me = await currentUser();
+  const uid = await ownerId();
   // «подтверждённый визит»: номер записи в эту клинику со статусом «состоялось» или запись этого аккаунта
   const code = r.data.code?.toUpperCase();
   const visit = await db.booking.findFirst({
-    where: { kind: "vet", target: c.slug, status: { in: ["confirmed", "done"] }, OR: [...(code ? [{ code }] : []), ...(me ? [{ userId: me.id }] : [])] },
+    where: { kind: "vet", target: c.slug, status: { in: ["confirmed", "done"] }, OR: [...(code ? [{ code }] : []), ...(uid ? [{ userId: uid }] : [])] },
   });
   await db.clinicReview.create({
-    data: { clinicId: c.id, userId: me?.id ?? null, name: r.data.name, rating: r.data.rating, care: r.data.care, clarity: r.data.clarity, text: r.data.text, visited: !!visit },
+    data: { clinicId: c.id, userId: uid, name: r.data.name, rating: r.data.rating, care: r.data.care, clarity: r.data.clarity, text: r.data.text, visited: !!visit },
   });
   return { ok: true, message: visit ? "Спасибо! Визит подтверждён, отзыв появится после проверки модератором." : "Спасибо! Отзыв появится после проверки модератором." };
 }
@@ -305,9 +317,9 @@ export async function bookEvent(_: FormState, fd: FormData): Promise<FormState> 
   if (taken + r.data.people > e.capacity) return { error: "Мест не осталось. Подпишитесь на приют, чтобы узнать о следующем событии." };
   if (r.data.service === "participant" && !r.data.petName) return { error: "Укажите кличку питомца-участника" };
   const code = trackCode("EV");
-  const me = await currentUser();
+  const uid = await ownerId();
   await db.booking.create({
-    data: { code, kind: "event", target: e.slug, userId: me?.id ?? null, name: r.data.name, contactEnc: encrypt(r.data.contact), people: r.data.people, service: r.data.service, petName: r.data.petName || null, note: r.data.note || null, date: e.start },
+    data: { code, kind: "event", target: e.slug, userId: uid, name: r.data.name, contactEnc: encrypt(r.data.contact), people: r.data.people, service: r.data.service, petName: r.data.petName || null, note: r.data.note || null, date: e.start },
   });
   revalidatePath(`/events/${e.slug}`);
   return { ok: true, code };
@@ -366,10 +378,10 @@ export async function reportStreet(_: FormState, fd: FormData): Promise<FormStat
   if (!r.success) return { error: first(r.error) };
   if (!fd.get("picked")) return { error: "Отметьте место на схеме: нажмите туда, где видели животное" };
   const code = trackCode("ST");
-  const me = await currentUser();
+  const uid = await ownerId();
   const { contact: c, consent: _c, ...data } = r.data;
   await db.streetReport.create({
-    data: { ...data, code, userId: me?.id ?? null, district: data.district || null, note: data.note || null, name: data.name || null, photo: data.photo || null, contactEnc: c && c.length >= 5 ? encrypt(c) : null },
+    data: { ...data, code, userId: uid, district: data.district || null, note: data.note || null, name: data.name || null, photo: data.photo || null, contactEnc: c && c.length >= 5 ? encrypt(c) : null },
   });
   const urgent = ["injured", "puppies", "aggressive"].includes(r.data.condition);
   return { ok: true, code, message: urgent ? "Отметка срочная: модератор передаст её волонтёрам сегодня." : "Модератор проверит отметку в течение суток, после этого животное попадёт в список на стерилизацию." };
@@ -402,11 +414,11 @@ export async function postLost(_: FormState, fd: FormData): Promise<FormState> {
   if (Number.isNaN(date.getTime()) || date.getTime() > Date.now() + 86_400_000) return { error: "Проверьте дату" };
   const { COLORS } = await import("@/lib/street");
   const code = trackCode("LF");
-  const me = await currentUser();
+  const uid = await ownerId();
   const { contact: c, consent: _c, chip, collar, date: _d, ...data } = r.data;
   const post = await db.lostPost.create({
     data: {
-      ...data, code, userId: me?.id ?? null, date, petName: data.petName || null, district: data.district || null,
+      ...data, code, userId: uid, date, petName: data.petName || null, district: data.district || null,
       chip: chip === "on", collar: collar === "on", contactEnc: encrypt(c), hue: COLORS[data.color]?.hex ?? "#c2603a",
     },
   });

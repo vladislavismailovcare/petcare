@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { photoSrc } from "@/lib/photo";
 import clsx from "clsx";
 import { AlertTriangle, ArrowRight, ArrowUpRight, Clock, MapPin, Users } from "lucide-react";
 import type { Fundraiser, HelpRequest, Opportunity, Pet, Shelter } from "@prisma/client";
@@ -10,7 +11,7 @@ import { age, daysLeft, money, num, parseList, pct, petNo, plural } from "@/lib/
 export function PetArt({ pet, className, bandana }: { pet: Pick<Pet, "species" | "coat" | "number" | "name" | "photoUrl">; className?: string; bandana?: string | null }) {
   if (pet.photoUrl)
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={pet.photoUrl} alt={pet.name} className={clsx("arch aspect-[5/6] w-full object-cover", className)} />;
+    return <img src={photoSrc("pet", pet.number, pet.photoUrl)} alt={pet.name} className={clsx("arch aspect-[5/6] w-full object-cover", className)} />;
   return <PetPortrait species={pet.species} coat={parseCoat(pet.coat)} seed={pet.number} className={clsx("w-full", className)} title={`Портрет: ${pet.name}`} bandana={bandana} />;
 }
 
@@ -146,7 +147,7 @@ export function UrgentFund({ f, shelter, compact }: { f: Fundraiser; shelter: Pi
       <div className="relative min-h-[220px] md:order-2">
         {f.photo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={f.photo} alt={`Фото с места: ${f.title}`} className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-[1.03]" />
+          <img src={photoSrc("fund", f.slug, f.photo)} alt={`Фото с места: ${f.title}`} className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-[1.03]" />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-br from-clay to-[#7a2f18]" />
         )}

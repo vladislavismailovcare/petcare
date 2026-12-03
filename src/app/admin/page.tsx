@@ -3,11 +3,11 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Check, Eye, Lock, LogOut, Search } from "lucide-react";
 import { db } from "@/lib/db";
-import { audit, requireStaff } from "@/lib/auth";
+import { audit, isDemoCode, isDemoUser, requireStaff } from "@/lib/auth";
 import { decrypt, mask } from "@/lib/crypto";
 import { logout } from "@/app/actions";
 import { AdminShelterForm } from "@/components/ShelterForms";
-import { checkReport, closeComplaint, setDemoVisible, setFundStatus, toggleFundUrgent, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
+import { checkReport, closeComplaint, reviewRequisites, setDemoVisible, setFundStatus, toggleFundUrgent, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
 import { BOOKING_KIND, BOOKING_STATUS, CLINIC_SPECIES, CLINIC_TRUST, SERVICES, clinicLevel } from "@/lib/vets";
 import { eventBySlug, jobBySlug } from "@/lib/events";
 import { CreateUser, ResetPassword } from "./UserTools";
@@ -19,6 +19,8 @@ import { CONDITION, LOST_KIND, LOST_SPECIES, STREET_SPECIES, STREET_STATUS } fro
 
 export const metadata: Metadata = { title: "Модерация" };
 export const dynamic = "force-dynamic";
+
+const DEMO_HIDDEN = <span className="text-ink-400">скрыт в демо-доступе</span>;
 
 const TABS = [
   ["shelters", "Приюты"],
@@ -36,7 +38,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const u = await requireStaff();
   const { tab = "shelters", reveal, kind, q, role } = await searchParams;
   const [pendingShelters, pendingReq, uncheckedReports, newComplaints, locked, clinicQueue, newBookings] = await Promise.all([
-    db.shelter.count({ where: { status: "pending" } }),
+    db.shelter.count({ where: { OR: [{ status: "pending" }, { accountNotePending: { not: null } }] } }),
     db.helpRequest.count({ where: { status: "moderation" } }),
     db.fundReport.count({ where: { checked: false } }),
     db.complaint.count({ where: { status: "new" } }),
@@ -44,6 +46,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     Promise.all([db.clinic.count({ where: { status: "pending" } }), db.clinicReview.count({ where: { status: "moderation" } })]).then(([a, b]) => a + b),
     db.booking.count({ where: { status: "new" } }),
   ]);
+  const demo = isDemoUser(u);
   const badge: Record<string, number> = { shelters: pendingShelters, clinics: clinicQueue, bookings: newBookings, requests: pendingReq, funds: uncheckedReports, complaints: newComplaints, users: locked };
 
   return (
@@ -71,8 +74,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {tab === "requests" && <Requests />}
         {tab === "funds" && <Funds />}
         {tab === "complaints" && <Complaints />}
-        {tab === "users" && <UsersTab me={u} q={q} role={role} />}
-        {tab === "log" && <Log kind={kind} q={q} />}
+        {demo && (tab === "users" || tab === "log") && <p className="card p-6 text-ink-500">В демо-доступе этот раздел скрыт: здесь e-mail и действия настоящих людей. Его видит модератор с личным входом.</p>}
+        {!demo && tab === "users" && <UsersTab me={u} q={q} role={role} />}
+        {!demo && tab === "log" && <Log kind={kind} q={q} />}
       </div>
     </div>
   );
@@ -80,15 +84,17 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
 async function Shelters({ reveal, user }: { reveal?: string; user: Awaited<ReturnType<typeof requireStaff>> }) {
   const list = await db.shelter.findMany({ orderBy: [{ status: "asc" }, { createdAt: "desc" }] });
-  list.sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
-  const revealed = reveal ? list.find((s) => s.id === reveal) : null;
+  const demo = isDemoUser(user);
+  const urgent = (s: (typeof list)[number]) => Number(s.status === "pending" || !!s.accountNotePending);
+  list.sort((a, b) => urgent(b) - urgent(a));
+  const revealed = reveal ? list.find((s) => s.id === reveal && (!demo || s.demo)) : null;
   if (revealed) await audit(user, "Открыла контакт заявителя", revealed.name);
   const demoShown = list.some((s) => s.demo && s.status === "published");
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <AdminShelterForm />
-        {list.some((s) => s.demo) && (
+        {!demo && <AdminShelterForm />}
+        {!demo && list.some((s) => s.demo) && (
           <form action={setDemoVisible} className="flex items-center gap-3 text-[13px] text-ink-500">
             <input type="hidden" name="show" value={demoShown ? "0" : "1"} />
             Демо-примеры {demoShown ? "видны всем" : "скрыты"}
@@ -97,7 +103,7 @@ async function Shelters({ reveal, user }: { reveal?: string; user: Awaited<Retur
         )}
       </div>
       {list.map((s) => (
-        <div key={s.id} className={clsx("card grid gap-5 p-6 lg:grid-cols-[1.2fr_1.6fr_auto]", s.status === "pending" && "ring-2 ring-clay")}>
+        <div key={s.id} className={clsx("card grid gap-5 p-6 lg:grid-cols-[1.2fr_1.6fr_auto]", urgent(s) && "ring-2 ring-clay")}>
           <div>
             <div className="flex flex-wrap gap-2">
               <Chip tone={s.status === "published" ? "pine" : s.status === "pending" ? "clay" : "ink"}>{s.status === "published" ? "Опубликован" : s.status === "pending" ? "Новая заявка" : "Скрыт"}</Chip>
@@ -106,10 +112,25 @@ async function Shelters({ reveal, user }: { reveal?: string; user: Awaited<Retur
             </div>
             <p className="font-display mt-3 text-[28px] leading-tight font-semibold text-pine">{s.name}</p>
             <p className="text-[13px] text-ink-500">{CITIES[s.city]}, {s.address}{s.bin && ` · БИН ${s.bin}`}</p>
-            <Link href={`/cabinet?as=${s.id}`} className="mt-1 inline-block text-[13px] font-semibold text-clay">Кабинет приюта: животные, фото, реквизиты →</Link>
+            {(!demo || s.demo) && <Link href={`/cabinet?as=${s.id}`} className="mt-1 inline-block text-[13px] font-semibold text-clay">Кабинет приюта: животные, фото, реквизиты →</Link>}
+            {s.accountNotePending && (
+              <div className="mt-3 rounded-2xl bg-clay-50 p-4 text-[13px] ring-1 ring-clay-200">
+                <p className="font-bold text-clay-700">Приют прислал новые реквизиты</p>
+                <p className="mt-1 text-ink-500">Сейчас: {s.accountNote ?? "не указаны"}</p>
+                <p className="text-ink">Новые: <b>{s.accountNotePending}</b></p>
+                <p className="mt-1 text-[12px] text-ink-500">Позвоните приюту по известному номеру и уточните, что меняли именно они. Получатель должен быть приютом или его руководителем.</p>
+                <div className="mt-2 flex gap-2">
+                  {(["approve", "reject"] as const).map((d) => (
+                    <form key={d} action={reviewRequisites}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="decision" value={d} />
+                      <button className={d === "approve" ? "btn-dark !px-4 !py-2 !text-[13px]" : "btn-ghost !px-4 !py-2 !text-[13px]"}>{d === "approve" ? "Подтвердить" : "Отклонить"}</button>
+                    </form>
+                  ))}
+                </div>
+              </div>
+            )}
             {s.contactEnc && (
               <p className="mt-2 text-[13px]">
-                {s.contactName}: {revealed?.id === s.id ? <b>{decrypt(s.contactEnc)}</b> : <>{mask(decrypt(s.contactEnc))} <Link href={`/admin?tab=shelters&reveal=${s.id}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}
+                {s.contactName}: {demo && !s.demo ? DEMO_HIDDEN : revealed?.id === s.id ? <b>{decrypt(s.contactEnc)}</b> : <>{mask(decrypt(s.contactEnc))} <Link href={`/admin?tab=shelters&reveal=${s.id}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}
               </p>
             )}
           </div>
@@ -211,7 +232,8 @@ async function Bookings({ reveal, user, kind }: { reveal?: string; user: Awaited
   const k = kind && ["vet", "event", "job"].includes(kind) ? kind : undefined;
   const list = await db.booking.findMany({ where: k ? { kind: k } : {}, orderBy: { createdAt: "desc" }, take: 100 });
   const clinics = Object.fromEntries((await db.clinic.findMany({ select: { slug: true, name: true } })).map((c) => [c.slug, c.name]));
-  const revealed = reveal ? list.find((b) => b.id === reveal) : null;
+  const demo = isDemoUser(user);
+  const revealed = reveal ? list.find((b) => b.id === reveal && (!demo || isDemoCode(b.code))) : null;
   if (revealed) await audit(user, "Открыла контакт записи", revealed.code);
   const title = (b: (typeof list)[number]) => b.kind === "vet" ? clinics[b.target] ?? b.target : b.kind === "event" ? eventBySlug(b.target)?.title ?? b.target : jobBySlug(b.target)?.title ?? b.target;
   return (
@@ -236,7 +258,7 @@ async function Bookings({ reveal, user, kind }: { reveal?: string; user: Awaited
               {b.kind !== "job" && b.note && <p className="text-[12.5px] text-ink-500">{b.note}</p>}
             </div>
             <div className="text-[13px]">
-              <p>{b.name}: {revealed?.id === b.id ? <b>{decrypt(b.contactEnc)}</b> : <>{mask(decrypt(b.contactEnc))} <Link href={`/admin?tab=bookings&reveal=${b.id}${k ? `&kind=${k}` : ""}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}</p>
+              <p>{b.name}: {demo && !isDemoCode(b.code) ? DEMO_HIDDEN : revealed?.id === b.id ? <b>{decrypt(b.contactEnc)}</b> : <>{mask(decrypt(b.contactEnc))} <Link href={`/admin?tab=bookings&reveal=${b.id}${k ? `&kind=${k}` : ""}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}</p>
               <p className="mt-1"><Chip tone={b.status === "new" ? "clay" : b.status === "cancelled" ? "ink" : "pine"}>{BOOKING_STATUS[b.status]?.label}</Chip></p>
               {b.reply && <p className="mt-1 text-[12.5px] text-ink-500">Ответ: {b.reply}</p>}
             </div>
@@ -485,7 +507,8 @@ async function Street({ reveal, user, kind }: { reveal?: string; user: Awaited<R
   const order = ["new", "confirmed", "inwork", "neutered", "returned", "adopted", "rejected"];
   reports.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || Number(Boolean(b.photo)) - Number(Boolean(a.photo)));
   const posts = lostTab ? await db.lostPost.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { responses: true } } }, take: 60 }) : [];
-  const revealed = reveal ? reports.find((r) => r.id === reveal) : null;
+  const demo = isDemoUser(user);
+  const revealed = reveal ? reports.find((r) => r.id === reveal && (!demo || isDemoCode(r.code))) : null;
   if (revealed) await audit(user, "Открыла контакт отметки", revealed.code);
   return (
     <div>
@@ -511,7 +534,7 @@ async function Street({ reveal, user, kind }: { reveal?: string; user: Awaited<R
                 )}
               </div>
               <div className="text-[13px]">
-                {r.contactEnc ? <p>{r.name ?? "Житель"}: {revealed?.id === r.id ? <b>{decrypt(r.contactEnc)}</b> : <>{mask(decrypt(r.contactEnc))} <Link href={`/admin?tab=street&reveal=${r.id}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}</p> : <p className="text-ink-400">Без контакта</p>}
+                {r.contactEnc ? <p>{r.name ?? "Житель"}: {demo && !isDemoCode(r.code) ? DEMO_HIDDEN : revealed?.id === r.id ? <b>{decrypt(r.contactEnc)}</b> : <>{mask(decrypt(r.contactEnc))} <Link href={`/admin?tab=street&reveal=${r.id}`} className="ml-1 inline-flex items-center gap-1 font-semibold text-clay"><Eye className="size-3.5" /> показать</Link></>}</p> : <p className="text-ink-400">Без контакта</p>}
                 <p className="mt-1"><span className="chip text-[11px]" style={{ background: `${STREET_STATUS[r.status].color}22`, color: STREET_STATUS[r.status].color }}>{STREET_STATUS[r.status].label}</span>{r.tag && <span className="ml-2 font-mono text-[12px]">бирка {r.tag}</span>}</p>
               </div>
               <form action={setStreetStatus} className="flex flex-wrap items-center gap-2 lg:w-[280px] lg:flex-col lg:items-stretch">

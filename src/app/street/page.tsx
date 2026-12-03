@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { photoSrc } from "@/lib/photo";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, HeartHandshake, Scissors, ShieldCheck, Syringe, Tag } from "lucide-react";
 import { db } from "@/lib/db";
@@ -103,7 +104,7 @@ export default async function StreetPage({ searchParams }: { searchParams: Promi
                     <li key={r.id} className="flex items-center gap-3">
                       {showPhoto(r) ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={r.photo!} alt={`Фото с места: ${r.landmark}`} className="size-14 shrink-0 rounded-xl object-cover ring-2 ring-white" />
+                        <img src={photoSrc("street", r.id, r.photo!)} alt={`Фото с места: ${r.landmark}`} className="size-14 shrink-0 rounded-xl object-cover ring-2 ring-white" />
                       ) : null}
                       <span>
                         {!showPhoto(r) && "· "}<b>{CONDITION[r.condition].label}{r.count > 1 ? ` × ${r.count}` : ""}</b>: {r.landmark} <span className="opacity-60">· {since(r.createdAt)}</span>
@@ -121,7 +122,7 @@ export default async function StreetPage({ searchParams }: { searchParams: Promi
                   <li key={r.id} className="flex items-start justify-between gap-3 text-[13.5px]">
                     {showPhoto(r) && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={r.photo!} alt={`Фото с места: ${r.landmark}`} className="size-11 shrink-0 rounded-lg object-cover" />
+                      <img src={photoSrc("street", r.id, r.photo!)} alt={`Фото с места: ${r.landmark}`} className="size-11 shrink-0 rounded-lg object-cover" />
                     )}
                     <span className="flex-1"><b className="text-ink">{STREET_SPECIES[r.species]}{r.count > 1 ? ` × ${r.count}` : ""}</b> <span className="text-ink-500">· {r.district ? `${r.district}, ` : ""}{r.landmark}</span></span>
                     <span className="chip shrink-0 text-[11px]" style={{ background: `${STREET_STATUS[r.status].color}22`, color: STREET_STATUS[r.status].color }}>{STREET_STATUS[r.status].label}</span>

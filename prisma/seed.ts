@@ -4,7 +4,7 @@
  *   tsx prisma/seed.ts --if-empty  — на хостинге: только если база пустая
  */
 import { PrismaClient } from "@prisma/client";
-import { createCipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
+import { createCipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -134,6 +134,7 @@ async function main() {
     await ensureDemoMember();
     await ensureUrgent();
     await ensureDemoFlags();
+    await ensureOwnerSafe();
     return;
   }
   // очищаем в порядке зависимостей
@@ -274,7 +275,10 @@ async function main() {
   // Команда
   const ownerEmail = (process.env.OWNER_EMAIL ?? "owner@petcare.kz").toLowerCase();
   const demo = process.env.DEMO_PASSWORD ?? "PetCare-Demo-2026";
-  await db.user.create({ data: { email: ownerEmail, name: "Владелец Pet Care", role: "owner", passwordHash: hash(process.env.ADMIN_PASSWORD ?? demo) } });
+  // без ADMIN_PASSWORD владелец получает случайный пароль, а не публичный демо-пароль
+  const ownerPw = process.env.ADMIN_PASSWORD || randomBytes(12).toString("base64url");
+  if (!process.env.ADMIN_PASSWORD) console.log(`⚠ ADMIN_PASSWORD не задан. Пароль владельца ${ownerEmail}: ${ownerPw}`);
+  await db.user.create({ data: { email: ownerEmail, name: "Владелец Pet Care", role: "owner", passwordHash: hash(ownerPw) } });
   await db.user.create({ data: { email: "moderator@petcare.kz", name: "Модератор Асель", role: "moderator", passwordHash: hash(demo) } });
   await db.user.create({ data: { email: "shelter@petcare.kz", name: "Алия Мусина · Тёплый нос", role: "shelter", shelterId: shelterIds["teplyi-nos"], passwordHash: hash(demo) } });
 
@@ -286,7 +290,32 @@ async function main() {
   await ensureDemoMember();
   await ensureUrgent();
   await ensureDemoFlags();
+  await ensureOwnerSafe();
   console.log(`✓ ${SHELTERS.length} приютов, ${PETS.length} животных, ${REQ.length} запросов, ${FUND.length} сборов, ${OPP.length} волонтёрских задач`);
+}
+
+/** Владелец не должен жить с публичным демо-паролем (так было в ранних версиях, если не задать ADMIN_PASSWORD).
+ *  Задан ADMIN_PASSWORD — ставим его при деплое. Не задан — предупреждаем: вход владельца с демо-паролем закрыт в коде. */
+async function ensureOwnerSafe() {
+  const PUBLIC = "PetCare-Demo-2026";
+  const matches = (pw: string, stored: string) => {
+    const [alg, salt, h] = stored.split("$");
+    if (alg !== "scrypt" || !salt || !h) return false;
+    const want = Buffer.from(h, "base64");
+    const got = scryptSync(pw, Buffer.from(salt, "base64"), want.length);
+    return got.length === want.length && timingSafeEqual(got, want);
+  };
+  const pw = process.env.ADMIN_PASSWORD;
+  for (const o of await db.user.findMany({ where: { role: "owner" } })) {
+    if (!matches(PUBLIC, o.passwordHash)) continue;
+    if (pw && pw !== PUBLIC && pw.length >= 10) {
+      await db.user.update({ where: { id: o.id }, data: { passwordHash: hash(pw), passwordAt: new Date(), failedLogins: 0, lockedUntil: null } });
+      await db.session.deleteMany({ where: { userId: o.id } });
+      console.log(`✓ Пароль владельца ${o.email} заменён на ADMIN_PASSWORD (был публичный демо-пароль)`);
+    } else {
+      console.warn(`⚠ У владельца ${o.email} публичный демо-пароль. Задайте ADMIN_PASSWORD (10+ символов) в настройках хостинга и перезапустите деплой.`);
+    }
+  }
 }
 
 /** Всё, что пришло из стартовых данных, помечается «Пример». Настоящие приюты и клиники, добавленные позже, не затрагиваются. */

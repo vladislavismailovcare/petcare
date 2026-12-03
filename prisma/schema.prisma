@@ -35,6 +35,7 @@ model Shelter {
   visitRules  String
   bin         String? // БИН организации (для юрлиц)
   accountNote String? // куда уходят пожертвования: реквизиты приюта (Kaspi / счёт), заполняет сам приют
+  accountNotePending String? // новые реквизиты от приюта: на сайте появятся после подтверждения модератором
   demo        Boolean @default(false) // демо-пример из стартовых данных, помечается «Пример»
   hue         Int     @default(150)
 

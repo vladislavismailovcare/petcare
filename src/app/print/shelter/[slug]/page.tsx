@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { canSeeShelter } from "@/lib/auth";
 import { qrSvg, siteUrl } from "@/lib/qr";
 import { Mark } from "@/components/Logo";
 import { PrintBar } from "@/components/PrintBar";
@@ -20,7 +21,7 @@ export default async function ShelterStand({ params }: { params: Promise<{ slug:
     where: { slug: (await params).slug },
     include: { requests: { where: { status: { in: ["open", "progress"] } }, take: 3, orderBy: { createdAt: "desc" } }, _count: { select: { pets: { where: { status: "available" } } } } },
   });
-  if (!s) notFound();
+  if (!s || !(await canSeeShelter(s))) notFound();
   const base = await siteUrl();
   const qr = await qrSvg(`${base}/shelters/${s.slug}?from=stand`, "#13271f");
 

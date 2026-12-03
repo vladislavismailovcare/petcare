@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { photoSrc } from "@/lib/photo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Check, Heart, Minus, Printer, ShieldCheck, Stethoscope, HeartHandshake } from "lucide-react";
@@ -59,7 +60,8 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
     ["Подходит для первого питомца", pet.firstTimeOk],
   ];
 
-  const gallery = parseList(pet.gallery ?? "[]").filter((x) => x.startsWith("data:image/") || x.startsWith("https://")).slice(0, 4);
+  // i + 1: нулевое фото — главное (photoUrl). Ссылка на data: в новой вкладке браузеры блокируют, поэтому отдаём адресом
+  const gallery = parseList(pet.gallery ?? "[]").map((x, i) => (x.startsWith("data:image/") || x.startsWith("https://") ? photoSrc("pet", pet.number, x, i + 1) : null)).filter((x): x is string => !!x).slice(0, 4);
   return (
     <div className="container-x pt-8">
       <Link href="/pets" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-ink-500 hover:text-pine"><ArrowLeft className="size-4" /> Все питомцы</Link>

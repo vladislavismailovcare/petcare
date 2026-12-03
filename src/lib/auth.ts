@@ -18,6 +18,18 @@ export const MAX_FAILS = 5;
 const LOCK = 15 * MIN;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
+/**
+ * Публичные демо-аккаунты: их пароль напечатан на странице входа и в репозитории, им пользуются все гости.
+ * Поэтому они работают только с демо-данными: не видят контакты настоящих людей, не трогают настоящие приюты,
+ * не меняют пароль и не публикуют свои тексты и фото.
+ */
+export const DEMO_EMAILS = ["moderator@petcare.kz", "shelter@petcare.kz", "member@petcare.kz"];
+export const PUBLIC_DEMO_PASSWORD = "PetCare-Demo-2026";
+export const isDemoUser = (u: { email: string } | null | undefined) => !!u && DEMO_EMAILS.includes(u.email.toLowerCase());
+/** Номера из стартовых данных: AD-DEMO-01, VT-DEMO-02… */
+export const isDemoCode = (code: string | null | undefined) => !!code && code.includes("-DEMO-");
+export const DEMO_DENIED = "В демо-доступе это отключено: этим входом пользуются все гости сайта. Настоящий приют получает свой личный вход.";
+
 export type CurrentUser = { id: string; name: string; email: string; role: string; shelterId: string | null; sessionId: string };
 
 /* ——— устройство и адрес: только для журнала, IP без последнего блока ——— */
@@ -81,11 +93,19 @@ export async function signIn(emailRaw: string, password: string): Promise<SignIn
     await logEvent("security", user, "Попытка входа в отключённый аккаунт");
     return generic;
   }
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
+  // владелец с публичным демо-паролем = кто угодно владелец; такой вход не пускаем (см. ensureOwnerSafe в seed)
+  if (ok && user.role === "owner" && password === PUBLIC_DEMO_PASSWORD) {
+    await logEvent("security", user, "Вход владельца с публичным демо-паролем отклонён");
+    return { error: "Пароль владельца совпадает с публичным демо-паролем. Задайте ADMIN_PASSWORD в настройках хостинга и перезапустите деплой." };
+  }
+  // демо-аккаунты не блокируем: иначе любой гость может закрыть вход жюри пятью неверными паролями
+  const demo = isDemoUser(user);
+  if (!demo && user.lockedUntil && user.lockedUntil > new Date()) {
     const min = Math.ceil((user.lockedUntil.getTime() - Date.now()) / MIN);
     await logEvent("security", user, "Попытка входа во время блокировки");
     return { error: `Слишком много неверных попыток. Вход откроется через ${min} мин.` };
   }
+  if (!ok && demo) return generic;
   if (!ok) {
     const fails = user.failedLogins + 1;
     if (fails >= MAX_FAILS) {
@@ -157,8 +177,16 @@ export async function requireShelter(as?: string | null) {
   const u = await currentUser();
   if (u && u.role === "shelter" && u.shelterId) return u as CurrentUser & { shelterId: string };
   if (u && isStaff(u.role) && as) {
-    const sh = await db.shelter.findUnique({ where: { id: as }, select: { id: true } });
-    if (sh) return { ...u, shelterId: sh.id } as CurrentUser & { shelterId: string };
+    const sh = await db.shelter.findUnique({ where: { id: as }, select: { id: true, demo: true } });
+    // демо-модератор открывает только демо-приюты: настоящие реквизиты и анкеты ему недоступны
+    if (sh && (sh.demo || !isDemoUser(u))) return { ...u, shelterId: sh.id } as CurrentUser & { shelterId: string };
   }
   redirect("/login");
+}
+
+/** Неопубликованный приют (заявка, скрытый) видят только команда и сам приют */
+export async function canSeeShelter(sh: { id: string; status: string }) {
+  if (sh.status === "published") return true;
+  const u = await currentUser();
+  return !!u && (isStaff(u.role) || u.shelterId === sh.id);
 }

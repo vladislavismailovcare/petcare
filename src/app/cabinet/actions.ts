@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { audit, requireShelter } from "@/lib/auth";
+import { DEMO_DENIED, audit, isDemoCode, isDemoUser, requireShelter } from "@/lib/auth";
 
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 
@@ -10,9 +10,12 @@ export async function setApplicationStatus(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
   const a = await db.application.findUnique({ where: { id: s(fd, "id") }, include: { pet: true } });
   if (!a || a.pet.shelterId !== u.shelterId) return;
+  // демо-вход трогает только демо-анкеты и не пишет сообщений: заявитель видит их по номеру
+  const demo = isDemoUser(u);
+  if (demo && !isDemoCode(a.code)) return;
   const status = s(fd, "status");
   if (!["new", "call", "meeting", "approved", "declined"].includes(status)) return;
-  await db.application.update({ where: { id: a.id }, data: { status, note: s(fd, "note") || a.note } });
+  await db.application.update({ where: { id: a.id }, data: { status, note: demo ? a.note : s(fd, "note").slice(0, 300) || a.note } });
   if (status === "approved") await db.pet.update({ where: { id: a.petId }, data: { status: "adopted" } });
   if (status === "meeting") await db.pet.update({ where: { id: a.petId }, data: { status: "reserved" } });
   await audit(u, `Анкета ${a.code}: ${status}`, a.pet.name);
@@ -41,6 +44,7 @@ const ReqSchema = z.object({
 });
 export async function createRequest(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
+  if (isDemoUser(u)) return;
   const r = ReqSchema.safeParse(Object.fromEntries(fd));
   if (!r.success) return;
   const { days, ...d } = r.data;
@@ -54,6 +58,7 @@ export async function receivePledge(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
   const p = await db.pledge.findUnique({ where: { id: s(fd, "id") }, include: { request: true } });
   if (!p || p.request.shelterId !== u.shelterId || p.status !== "promised") return;
+  if (isDemoUser(u) && !isDemoCode(p.code)) return;
   const covered = Math.min(p.request.needed, p.request.covered + p.amount);
   await db.$transaction([
     db.pledge.update({ where: { id: p.id }, data: { status: "received" } }),
@@ -67,7 +72,7 @@ export async function closeRequest(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
   const r = await db.helpRequest.findUnique({ where: { id: s(fd, "id") } });
   if (!r || r.shelterId !== u.shelterId) return;
-  const text = s(fd, "report") || "Запрос закрыт. Всё получено и используется по назначению.";
+  const text = (!isDemoUser(u) && s(fd, "report").slice(0, 600)) || "Запрос закрыт. Всё получено и используется по назначению.";
   await db.$transaction([
     db.helpRequest.update({ where: { id: r.id }, data: { status: "done", covered: Math.max(r.covered, r.needed) } }),
     db.helpUpdate.create({ data: { requestId: r.id, kind: "done", text } }),
@@ -78,12 +83,13 @@ export async function closeRequest(fd: FormData) {
 
 export async function addReport(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
+  if (isDemoUser(u)) return;
   const f = await db.fundraiser.findUnique({ where: { id: s(fd, "id") } });
   if (!f || f.shelterId !== u.shelterId) return;
   const amount = Number(s(fd, "amount"));
-  const label = s(fd, "label");
-  const receipt = s(fd, "receipt");
-  if (!label || !receipt || !(amount > 0)) return;
+  const label = s(fd, "label").slice(0, 120);
+  const receipt = s(fd, "receipt").slice(0, 60);
+  if (!label || !receipt || !(amount > 0) || amount > 50_000_000) return;
   await db.fundReport.create({ data: { fundraiserId: f.id, label, amount, receipt } });
   await audit(u, "Добавила строку отчёта (ждёт сверки)", f.title);
   revalidatePath("/", "layout");
@@ -111,6 +117,7 @@ const PetSchema = z.object({
 });
 export async function createPet(_: CabState, fd: FormData): Promise<CabState> {
   const u = await requireShelter(s(fd, "as"));
+  if (isDemoUser(u)) return { error: DEMO_DENIED };
   const r = PetSchema.safeParse(Object.fromEntries(fd));
   if (!r.success) return { error: r.error.issues[0]?.message };
   const photos = fd.getAll("photos").map(String).filter(Boolean);
@@ -140,6 +147,7 @@ export async function createPet(_: CabState, fd: FormData): Promise<CabState> {
 
 export async function setPetPhotos(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
+  if (isDemoUser(u)) return;
   const pet = await db.pet.findUnique({ where: { id: s(fd, "id") } });
   if (!pet || pet.shelterId !== u.shelterId) return;
   const photos = fd.getAll("photos").map(String).filter(Boolean);
@@ -151,9 +159,16 @@ export async function setPetPhotos(fd: FormData) {
 
 export async function setRequisites(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
+  if (isDemoUser(u)) return;
   const note = s(fd, "accountNote").slice(0, 300);
-  await db.shelter.update({ where: { id: u.shelterId }, data: { accountNote: note || null } });
-  await audit(u, "Обновила реквизиты для пожертвований", note ? "указаны" : "удалены");
+  if (u.role === "shelter" && note) {
+    // реквизиты = куда уходят деньги. Если вход приюта украдут, номер подменить нельзя: новый ждёт модератора
+    await db.shelter.update({ where: { id: u.shelterId }, data: { accountNotePending: note } });
+    await audit(u, "Отправила новые реквизиты на проверку", note);
+  } else {
+    await db.shelter.update({ where: { id: u.shelterId }, data: { accountNote: note || null, accountNotePending: null } });
+    await audit(u, "Обновила реквизиты для пожертвований", note || "удалены");
+  }
   revalidatePath("/", "layout");
 }
 
@@ -167,6 +182,7 @@ const FundSchema = z.object({
 });
 export async function createFund(_: CabState, fd: FormData): Promise<CabState> {
   const u = await requireShelter(s(fd, "as"));
+  if (isDemoUser(u)) return { error: DEMO_DENIED };
   const sh = await db.shelter.findUniqueOrThrow({ where: { id: u.shelterId } });
   if (!sh.accountNote) return { error: "Сначала укажите реквизиты для пожертвований: без них люди не смогут перевести деньги" };
   const r = FundSchema.safeParse(Object.fromEntries(fd));
@@ -197,6 +213,7 @@ export async function confirmDonation(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
   const d = await db.donation.findUnique({ where: { id: s(fd, "id") }, include: { fundraiser: true } });
   if (!d || d.fundraiser.shelterId !== u.shelterId || d.status !== "pending") return;
+  if (isDemoUser(u)) return;
   if (s(fd, "decision") === "reject") {
     await db.donation.update({ where: { id: d.id }, data: { status: "rejected" } });
     await audit(u, `Перевод ${d.code} не найден в выписке`, d.fundraiser.title);

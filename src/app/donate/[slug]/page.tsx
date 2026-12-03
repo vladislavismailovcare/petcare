@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { photoSrc } from "@/lib/photo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, CheckCircle2, Clock, FileText } from "lucide-react";
@@ -35,7 +36,7 @@ export default async function FundPage({ params }: { params: Promise<{ slug: str
           <div className="grid gap-8 md:grid-cols-[220px_1fr] md:items-end">
             {f.photo ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={f.photo} alt={`Фото с места: ${f.title}`} className="arch aspect-[5/6] w-full object-cover" />
+              <img src={photoSrc("fund", f.slug, f.photo)} alt={`Фото с места: ${f.title}`} className="arch aspect-[5/6] w-full object-cover" />
             ) : f.pet ? <PetArt pet={f.pet} /> : <div className="arch grid aspect-[5/6] place-items-center bg-linen font-display text-[64px] font-semibold text-pine">{pct(f.raised, f.goal)}%</div>}
             <div>
               {active && f.urgent && <Chip tone="clay" className="mr-2 !bg-clay !text-white">Срочный сбор</Chip>}

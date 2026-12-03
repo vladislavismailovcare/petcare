@@ -2,7 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { z } from "zod";
-import { audit, logEvent, requireStaff } from "@/lib/auth";
+import { DEMO_DENIED, audit, isDemoCode, isDemoUser, logEvent, requireStaff, type CurrentUser } from "@/lib/auth";
+import { decrypt } from "@/lib/crypto";
 import { encrypt } from "@/lib/crypto";
 import { hashPassword } from "@/lib/password";
 import { tempPassword } from "@/lib/validators";
@@ -10,6 +11,8 @@ import { ROLE_LABEL } from "@/lib/roles";
 import type { FormState } from "@/app/actions";
 
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "");
+/** Демо-модератор (пароль публичный) может менять только демо-данные. false — действие запрещено. */
+const may = (u: CurrentUser, demoTarget: boolean) => !isDemoUser(u) || demoTarget;
 
 export async function toggleShelterCheck(fd: FormData) {
   const u = await requireStaff();
@@ -17,6 +20,7 @@ export async function toggleShelterCheck(fd: FormData) {
   const key = s(fd, "key") as "checkDocs" | "checkVisit" | "checkReports" | "checkCommunity";
   if (!["checkDocs", "checkVisit", "checkReports", "checkCommunity"].includes(key)) return;
   const sh = await db.shelter.findUniqueOrThrow({ where: { id } });
+  if (!may(u, sh.demo)) return;
   await db.shelter.update({ where: { id }, data: { [key]: !sh[key], verifiedAt: new Date() } });
   await audit(u, `${sh[key] ? "Сняла" : "Подтвердила"} уровень «${key}»`, sh.name);
   revalidatePath("/", "layout");
@@ -28,8 +32,10 @@ export async function setShelterStatus(fd: FormData) {
   const status = s(fd, "status");
   if (!["pending", "published", "hidden"].includes(status)) return;
   const sh = await db.shelter.findUniqueOrThrow({ where: { id } });
-  if (status === "published" && !sh.checkDocs) await db.shelter.update({ where: { id }, data: { checkDocs: true } });
-  await db.shelter.update({ where: { id }, data: { status } });
+  if (!may(u, sh.demo)) return;
+  // заявка с сайта хранит телефон зашифрованным, а на странице стоит «скрыт до проверки»: при публикации подставляем его
+  const phone = status === "published" && sh.phone === "скрыт до проверки" && sh.contactEnc ? decrypt(sh.contactEnc) : undefined;
+  await db.shelter.update({ where: { id }, data: { status, ...(status === "published" ? { checkDocs: true } : {}), ...(phone ? { phone } : {}) } });
   await audit(u, status === "published" ? "Опубликовала приют" : status === "hidden" ? "Скрыла приют" : "Вернула на проверку", sh.name);
   revalidatePath("/", "layout");
 }
@@ -38,6 +44,8 @@ export async function moderateRequest(fd: FormData) {
   const u = await requireStaff();
   const id = s(fd, "id");
   const ok = s(fd, "decision") === "approve";
+  const req = await db.helpRequest.findUniqueOrThrow({ where: { id }, include: { shelter: { select: { demo: true } } } });
+  if (!may(u, req.shelter.demo)) return;
   const r = await db.helpRequest.update({ where: { id }, data: { status: ok ? "open" : "rejected", verifiedBy: ok ? u.name : null } });
   await db.helpUpdate.create({ data: { requestId: id, kind: "info", text: ok ? "Запрос проверен модератором: документы и потребность подтверждены" : "Запрос отклонён модератором" } });
   await audit(u, ok ? "Одобрила запрос" : "Отклонила запрос", r.title);
@@ -47,7 +55,8 @@ export async function moderateRequest(fd: FormData) {
 export async function checkReport(fd: FormData) {
   const u = await requireStaff();
   const id = s(fd, "id");
-  const rep = await db.fundReport.findUniqueOrThrow({ where: { id }, include: { fundraiser: true } });
+  const rep = await db.fundReport.findUniqueOrThrow({ where: { id }, include: { fundraiser: { include: { shelter: { select: { demo: true } } } } } });
+  if (!may(u, rep.fundraiser.shelter.demo)) return;
   await db.fundReport.update({ where: { id }, data: { checked: !rep.checked } });
   await audit(u, rep.checked ? "Сняла отметку с чека" : "Сверила чек", `${rep.fundraiser.title}: ${rep.label}`);
   revalidatePath("/", "layout");
@@ -56,7 +65,8 @@ export async function checkReport(fd: FormData) {
 /** Срочный сбор поднимается на главную и первым в «Сборах». Решает модератор, а не приют. */
 export async function toggleFundUrgent(fd: FormData) {
   const u = await requireStaff();
-  const f = await db.fundraiser.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  const f = await db.fundraiser.findUniqueOrThrow({ where: { id: s(fd, "id") }, include: { shelter: { select: { demo: true } } } });
+  if (!may(u, f.shelter.demo)) return;
   await db.fundraiser.update({ where: { id: f.id }, data: { urgent: !f.urgent } });
   await audit(u, f.urgent ? "Сняла метку «Срочно» со сбора" : "Отметила сбор как срочный", f.title);
   revalidatePath("/", "layout");
@@ -64,6 +74,7 @@ export async function toggleFundUrgent(fd: FormData) {
 
 export async function closeComplaint(fd: FormData) {
   const u = await requireStaff();
+  if (isDemoUser(u)) return;
   const c = await db.complaint.update({ where: { id: s(fd, "id") }, data: { status: "checked" } });
   await audit(u, "Проверила жалобу", c.target);
   revalidatePath("/admin");
@@ -74,6 +85,7 @@ export async function closeComplaint(fd: FormData) {
    владелец: всё это для любых аккаунтов, плюс создаёт аккаунты команды и приютов, отключает доступ */
 export async function unlockUser(fd: FormData) {
   const u = await requireStaff();
+  if (isDemoUser(u)) return;
   const t = await db.user.update({ where: { id: s(fd, "id") }, data: { lockedUntil: null, failedLogins: 0 } });
   await logEvent("security", u, "Сняла блокировку входа", t.email);
   revalidatePath("/admin");
@@ -93,6 +105,7 @@ export async function setUserActive(fd: FormData) {
 
 export async function resetUserPassword(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireStaff();
+  if (isDemoUser(u)) return { error: DEMO_DENIED };
   const t = await db.user.findUnique({ where: { id: s(fd, "id") } });
   if (!t || t.id === u.id) return { error: "Свой пароль меняйте в профиле" };
   if (u.role !== "owner" && t.role !== "member") return { error: "Пароль команды и приютов сбрасывает только владелец" };
@@ -131,6 +144,7 @@ export async function toggleClinicCheck(fd: FormData) {
   const key = s(fd, "key") as (typeof CLINIC_KEYS)[number];
   if (!CLINIC_KEYS.includes(key)) return;
   const c = await db.clinic.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  if (!may(u, c.demo)) return;
   await db.clinic.update({ where: { id: c.id }, data: { [key]: !c[key], verifiedAt: new Date() } });
   await audit(u, `${c[key] ? "Сняла" : "Подтвердила"} проверку клиники «${key}»`, c.name);
   revalidatePath("/", "layout");
@@ -141,6 +155,7 @@ export async function setClinicStatus(fd: FormData) {
   const status = s(fd, "status");
   if (!["pending", "published", "hidden"].includes(status)) return;
   const c = await db.clinic.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  if (!may(u, c.demo)) return;
   if (status === "published" && !c.license) return; // без лицензии клинику не публикуем
   await db.clinic.update({ where: { id: c.id }, data: { status, ...(status === "published" ? { checkLicense: true, verifiedAt: new Date() } : {}) } });
   await audit(u, status === "published" ? "Опубликовала клинику" : "Скрыла клинику", c.name);
@@ -150,6 +165,8 @@ export async function setClinicStatus(fd: FormData) {
 export async function moderateReview(fd: FormData) {
   const u = await requireStaff();
   const ok = s(fd, "decision") === "approve";
+  const rv = await db.clinicReview.findUniqueOrThrow({ where: { id: s(fd, "id") }, include: { clinic: { select: { demo: true } } } });
+  if (!may(u, rv.clinic.demo)) return;
   const r = await db.clinicReview.update({ where: { id: s(fd, "id") }, data: { status: ok ? "published" : "rejected" }, include: { clinic: true } });
   await audit(u, ok ? "Опубликовала отзыв" : "Отклонила отзыв", `${r.clinic.name}: ${r.name}, ${r.rating}★`);
   revalidatePath("/", "layout");
@@ -163,6 +180,8 @@ export async function setBookingStatus(fd: FormData) {
     console.error("setBookingStatus: bad input", [...fd.keys()], r.error.issues[0]?.message);
     return;
   }
+  const cur = await db.booking.findUnique({ where: { id: r.data.id }, select: { code: true } });
+  if (!cur || !may(u, isDemoCode(cur.code))) return;
   const b = await db.booking.update({ where: { id: r.data.id }, data: { status: r.data.status, ...(r.data.reply ? { reply: r.data.reply } : {}) } });
   await audit(u, `Запись ${b.code}: ${r.data.status}`, b.target);
   revalidatePath("/admin");
@@ -178,6 +197,8 @@ export async function setStreetStatus(fd: FormData) {
   const u = await requireStaff();
   const r = StreetStatus.safeParse({ id: fd.get("id"), status: fd.get("status"), tag: fd.get("tag") || undefined, reply: fd.get("reply") || undefined });
   if (!r.success) return;
+  const cur = await db.streetReport.findUnique({ where: { id: r.data.id }, select: { code: true } });
+  if (!cur || !may(u, isDemoCode(cur.code))) return;
   const done = ["neutered", "returned", "adopted"].includes(r.data.status);
   const x = await db.streetReport.update({
     where: { id: r.data.id },
@@ -193,6 +214,8 @@ export async function setLostStatus(fd: FormData) {
   const id = s(fd, "id");
   const status = s(fd, "status");
   if (!["active", "resolved", "hidden"].includes(status)) return;
+  const cur = await db.lostPost.findUnique({ where: { id }, select: { code: true } });
+  if (!cur || !may(u, isDemoCode(cur.code))) return;
   const x = await db.lostPost.update({ where: { id }, data: { status } });
   await audit(u, status === "hidden" ? "Скрыла объявление" : status === "resolved" ? "Закрыла объявление" : "Вернула объявление", x.code);
   revalidatePath("/admin");
@@ -217,6 +240,7 @@ const DirectShelter = z.object({
 });
 export async function createShelterDirect(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireStaff();
+  if (isDemoUser(u)) return { error: DEMO_DENIED };
   const r = DirectShelter.safeParse(Object.fromEntries(fd));
   if (!r.success) return { error: r.error.issues[0]?.message };
   const d = r.data;
@@ -224,7 +248,7 @@ export async function createShelterDirect(_: FormState, fd: FormData): Promise<F
   const sh = await db.shelter.create({
     data: {
       slug: `new-${Date.now().toString(36)}`, name: d.name, kind: d.kind, city: d.city, district: d.district || null, address: d.address,
-      phone: d.phone, instagram: d.instagram || null, capacity: d.capacity, animalsNow: 0, founded: d.founded, about: d.about,
+      phone: d.phone, instagram: d.instagram?.replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/^@+/, "").replace(/[/?].*$/, "") || null, capacity: d.capacity, animalsNow: 0, founded: d.founded, about: d.about,
       visitHours: d.visitHours || "По договорённости", visitRules: "Встреча по предварительной записи через анкету на сайте",
       accountNote: d.accountNote || null, contactName: d.contactName, contactEnc: encrypt(d.phone),
       status: "published", checkDocs: true, verifiedAt: new Date(), demo: false,
@@ -237,7 +261,8 @@ export async function createShelterDirect(_: FormState, fd: FormData): Promise<F
 
 export async function setFundStatus(fd: FormData) {
   const u = await requireStaff();
-  const f = await db.fundraiser.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  const f = await db.fundraiser.findUniqueOrThrow({ where: { id: s(fd, "id") }, include: { shelter: { select: { demo: true } } } });
+  if (!may(u, f.shelter.demo)) return;
   const ok = s(fd, "decision") === "approve";
   if (f.status !== "moderation") return;
   await db.fundraiser.update({ where: { id: f.id }, data: { status: ok ? "active" : "rejected" } });
@@ -248,9 +273,21 @@ export async function setFundStatus(fd: FormData) {
 /** Демо-примеры можно спрятать одной кнопкой, когда на платформе появятся настоящие приюты, и вернуть для показа. */
 export async function setDemoVisible(fd: FormData) {
   const u = await requireStaff();
+  if (isDemoUser(u)) return;
   const status = s(fd, "show") === "1" ? "published" : "hidden";
   await db.shelter.updateMany({ where: { demo: true, status: { in: ["published", "hidden"] } }, data: { status } });
   await db.clinic.updateMany({ where: { demo: true, status: { in: ["published", "hidden"] } }, data: { status } });
   await audit(u, status === "hidden" ? "Скрыла все демо-примеры" : "Вернула демо-примеры", "приюты и клиники");
+  revalidatePath("/", "layout");
+}
+
+/** Приют прислал новые реквизиты. Модератор сверяет их с приютом по телефону (получатель = приют или его руководитель) и подтверждает. */
+export async function reviewRequisites(fd: FormData) {
+  const u = await requireStaff();
+  const sh = await db.shelter.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  if (!may(u, sh.demo) || !sh.accountNotePending) return;
+  const ok = s(fd, "decision") === "approve";
+  await db.shelter.update({ where: { id: sh.id }, data: ok ? { accountNote: sh.accountNotePending, accountNotePending: null } : { accountNotePending: null } });
+  await audit(u, ok ? "Подтвердила новые реквизиты приюта" : "Отклонила новые реквизиты приюта", `${sh.name}: ${sh.accountNotePending}`);
   revalidatePath("/", "layout");
 }

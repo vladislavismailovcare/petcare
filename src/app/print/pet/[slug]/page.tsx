@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { canSeeShelter } from "@/lib/auth";
 import { qrSvg, siteUrl } from "@/lib/qr";
 import { PetArt } from "@/components/cards";
 import { Mark } from "@/components/Logo";
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function PetPassport({ params }: { params: Promise<{ slug: string }> }) {
   const pet = await db.pet.findUnique({ where: { slug: (await params).slug }, include: { shelter: true } });
-  if (!pet) notFound();
+  if (!pet || !(await canSeeShelter(pet.shelter))) notFound();
   const base = await siteUrl();
   const qr = await qrSvg(`${base}/pets/${pet.slug}?from=qr`);
   const traits = parseList(pet.character).slice(0, 3);
