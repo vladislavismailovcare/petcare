@@ -112,7 +112,7 @@ const PETS: P[] = [
   { name: "Тыковка", species: "cat", sex: "f", age: 18, size: "s", coat: { base: "#f4efe6", accent: "#c9783f", pattern: "patch", eyes: "#c9a43a" }, story: "Трёхцветная красавица, которую подобрали волонтёры с промзоны. Немного стесняется незнакомцев, но через пару дней спит рядом на подушке.", character: ["нежная", "стеснительная"], energy: 2, shelter: "shans", curator: "Айым", arrived: 75, status: "reserved", cats: true },
   { name: "Шерхан", species: "cat", sex: "m", age: 36, size: "m", coat: { base: "#8a7a6a", accent: "#4f4339", pattern: "tabby", eyes: "#b9c35a" }, story: "Полосатый кот с травмой лапы, которую вылечили в фонде. Хромает чуть-чуть и совсем не грустит. Подходит для спокойного дома.", character: ["спокойный", "особый уход"], energy: 1, shelter: "shans", curator: "Айым", arrived: 140, special: "Хромота задней лапы, не мешает жить. Без прыжков с высоты." },
   { name: "Барни", species: "dog", sex: "m", age: 10, size: "m", coat: { base: "#e1c08f", light: "#f6ead6", pattern: "solid", ears: "flop" }, story: "Щенок-подросток, весёлый и неуклюжий. Прошёл карантин, привит, учит команды. Вырастет в средний размер, около 18 кг.", character: ["щенок", "весёлый", "учится быстро"], energy: 3, shelter: "drug", curator: "Сергей", arrived: 40 },
-  { name: "Зефир", species: "dog", sex: "m", age: 38, size: "s", coat: { base: "#f2ede4", accent: "#d6b48a", pattern: "patch", ears: "semi" }, story: "Белый пушистый метис шпица. Зефир любит людей, путешествует в переноске и тихо ведёт себя дома. Отлично подходит для первой собаки.", character: ["первая собака", "для квартиры", "дружелюбный"], energy: 2, shelter: "laskovyi-dom", curator: "Ольга", arrived: 30, cats: true },
+  { name: "Зефир", species: "dog", sex: "m", age: 38, size: "m", coat: { base: "#f2ede4", accent: "#d6b48a", pattern: "patch", ears: "semi" }, story: "Белый пушистый метис ретривера. Зефир любит людей, мяч и поездки на машине, а дома ведёт себя тихо. Отлично подходит для первой собаки.", character: ["первая собака", "для квартиры", "дружелюбный"], energy: 2, shelter: "laskovyi-dom", curator: "Ольга", arrived: 30, cats: true },
   { name: "Найда", species: "dog", sex: "f", age: 72, size: "m", coat: { base: "#7a4e32", light: "#d9a877", pattern: "blaze", ears: "semi" }, story: "Найда прожила жизнь на цепи у строительного вагончика. Сейчас учится доверять людям и уже приносит мячик. Нужна семья с частным домом и терпением.", character: ["взрослая", "в частный дом", "учится доверию"], energy: 2, shelter: "teplyi-nos", curator: "Ринат", arrived: 260, kids: false },
   { name: "Мята", species: "cat", sex: "f", age: 4, size: "s", coat: { base: "#9a9b9d", accent: "#6d6e70", pattern: "tabby", eyes: "#8fb66b" }, story: "Серый котёнок из «кошачьего декабря». Мурчит, как трактор, ест всё и требует внимания.", character: ["котёнок", "ласковая"], energy: 3, shelter: "kotodom", curator: "Дана", arrived: 14, cats: true },
   { name: "Рыжик", species: "dog", sex: "m", age: 50, size: "m", coat: { base: "#c9783f", light: "#f2dcc0", pattern: "tuxedo", ears: "up" }, story: "Рыжик — приветливый пёс, который был талисманом автомойки, пока её не закрыли. Ладит со всеми собаками и кошками, любит машины и поездки.", character: ["ладит с кошками", "любит поездки"], energy: 2, shelter: "zhan", curator: "Гульнара", arrived: 95, cats: true },
@@ -484,19 +484,23 @@ main().then(() => db.$disconnect()).catch(async (e) => {
  * Фото-примеры с Unsplash для демо-карточек (public/photos, авторы — src/lib/stock-photos.ts).
  * Ставятся только там, где фото ещё нет: настоящие фото, загруженные приютом, не трогаем.
  */
+const ZEFIR = "Белый пушистый метис ретривера. Зефир любит людей, мяч и поездки на машине, а дома ведёт себя тихо. Отлично подходит для первой собаки.";
 async function ensureStockPhotos() {
   const pets: Record<string, string> = {
     "Бублик": "sai-kamal", "Луна": "richard-callupe", "Граф": "anatoly-maltsev-2", "Барни": "celine-druguet", "Найда": "anatoly-maltsev-1",
     "Рыжик": "priyansh-patidar", "Чара": "jane-thomson", "Кекс": "ranjit-mirdha", "Ветер": "acidfern", "Тоша": "vadim-kaipov", "Альма": "shashwat-narkhede",
     "Ириска": "alexander-andrews", "Маркиз": "jonathan-ikemura", "Тыковка": "christian-lendl", "Шерхан": "zane-lee", "Мята": "tuqa-nabi", "Соня": "kari-shea",
+    "Пятнышко": "yan-rosentsveyg", "Зефир": "barnabas-davoti-1", "Буран": "siddharth-singh",
   };
   for (const [name, f] of Object.entries(pets)) await db.pet.updateMany({ where: { name, photoUrl: null }, data: { photoUrl: `/photos/${f}.jpg` } });
   const stories: Record<string, string> = {
     "keks-snova-vidit": "ranjit-mirdha", "baron-i-pustaya-dacha": "anatoly-maltsev-3", "rizhik-vernulsya": "stefan-szankowski",
-    "subbota-v-druge": "shashwat-narkhede", "pismo-alma-polgoda": "shashwat-narkhede", "pismo-pugovka": "sajad-nori",
+    "subbota-v-druge": "shashwat-narkhede", "pismo-alma-polgoda": "shashwat-narkhede", "pismo-pugovka": "sajad-nori", "pismo-bonya": "rui-wang", "demo-moderation": "barnabas-davoti-2",
   };
   for (const [slug, f] of Object.entries(stories)) await db.story.updateMany({ where: { slug, photo: null }, data: { photo: `/photos/${f}.jpg` } });
-  const funds: Record<string, string> = { "kittens-december": "anton-darius", "sterilization-shans": "marco-biondi" };
+  const funds: Record<string, string> = { "kittens-december": "anton-darius", "sterilization-shans": "marco-biondi", "winter-feed-drug": "grace-anne-bobadilla" };
   for (const [slug, f] of Object.entries(funds)) await db.fundraiser.updateMany({ where: { slug, photo: null }, data: { photo: `/photos/${f}.jpg` } });
+  // у Зефира на фото ретривер, а не шпиц: в уже заполненной базе поправляем описание
+  await db.pet.updateMany({ where: { name: "Зефир", story: { startsWith: "Белый пушистый метис шпица" } }, data: { size: "m", story: ZEFIR } });
   console.log("✓ Фото-примеры Unsplash");
 }

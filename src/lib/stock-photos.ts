@@ -26,6 +26,11 @@ export const STOCK_AUTHORS: Record<string, string> = {
   "unsplash": "автор не указан",
   "vadim-kaipov": "Vadim Kaipov",
   "zane-lee": "Zane Lee",
+  "siddharth-singh": "Siddharth Singh",
+  "yan-rosentsveyg": "Yan Rosentsveyg",
+  "barnabas-davoti": "Barnabas Davoti",
+  "rui-wang": "Rui Wang",
+  "grace-anne-bobadilla": "Grace Anne Bobadilla",
 };
 
 /** Автор фото-примера по адресу /photos/<автор>-N.jpg, иначе null (значит фото настоящее). */
