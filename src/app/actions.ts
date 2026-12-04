@@ -8,6 +8,8 @@ import { encrypt, trackCode } from "@/lib/crypto";
 import { currentUser, isDemoUser, register, signIn, signOut } from "@/lib/auth";
 import { homeFor } from "@/lib/roles";
 import { password } from "@/lib/validators";
+import { suppliersFor } from "@/lib/suppliers";
+import { notify } from "@/lib/notify";
 
 export type FormState = { ok?: boolean; error?: string; code?: string; message?: string } | null;
 
@@ -446,4 +448,41 @@ export async function resolveLost(fd: FormData) {
   await db.lostPost.update({ where: { code }, data: { status: "resolved" } });
   revalidatePath("/lost");
   redirect(`/track?code=${code}`);
+}
+
+/* ——— Оплата напрямую поставщику. Даритель платит магазину или ветаптеке по их счёту, поставщик везёт
+   в приют, приют подтверждает получение и прикладывает чек ОФД. Pet Care и приют деньги не держат. ——— */
+const SupplySchema = z.object({ requestId: z.string(), supplier: z.string().min(1, "Выберите поставщика"), qty: z.coerce.number().int().min(1, "Сколько оплатите?").max(100000), name, contact, consent });
+export async function orderSupplier(_: FormState, fd: FormData): Promise<FormState> {
+  const g = await guard(fd);
+  if (g) return { error: g };
+  const r = SupplySchema.safeParse(Object.fromEntries(fd));
+  if (!r.success) return { error: first(r.error) };
+  const req = await db.helpRequest.findUnique({ where: { id: r.data.requestId }, include: { shelter: true } });
+  if (!req || !["open", "progress"].includes(req.status)) return { error: "Запрос уже закрыт" };
+  const sup = suppliersFor(req.category, req.shelter.city, req.unit).find((x) => x.slug === r.data.supplier);
+  if (!sup) return { error: "Этот поставщик не возит такие нужды в город приюта" };
+  const qty = Math.min(r.data.qty, Math.max(req.needed - req.covered, 1));
+  const amount = qty * sup.unitPrice;
+  const code = trackCode("PS");
+  const uid = await ownerId();
+  await db.$transaction([
+    db.supplierPay.create({ data: { code, requestId: req.id, supplier: sup.slug, qty, amount, name: r.data.name, contactEnc: encrypt(r.data.contact), userId: uid } }),
+    db.helpRequest.update({ where: { id: req.id }, data: { status: "progress" } }),
+    db.helpUpdate.create({ data: { requestId: req.id, kind: "info", text: `${r.data.name.split(" ")[0]} оплачивает ${qty} ${req.unit} напрямую поставщику «${sup.name.replace(/^.*«|».*$/g, "")}»` } }),
+  ]);
+  if (uid) await notify(uid, { kind: "supplier", title: "Заказ передан поставщику", text: `${sup.name}: ${qty} ${req.unit} для «${req.shelter.name}» на ${amount.toLocaleString("ru-RU")} ₸. ${sup.pay}.`, href: `/track?code=${code}` });
+  revalidatePath(`/help/${req.id}`);
+  return { ok: true, code, message: `${sup.pay}. Сумма ${amount.toLocaleString("ru-RU")} ₸ за ${qty} ${req.unit}. После оплаты отметьте «Я оплатил» по номеру — приют увидит, что заказ едет.` };
+}
+
+/** Даритель отмечает оплату по номеру PS-: номер знает только он. */
+export async function markSupplierPaid(fd: FormData) {
+  const code = String(fd.get("code") ?? "").trim().toUpperCase();
+  const p = await db.supplierPay.findUnique({ where: { code }, include: { request: true } });
+  if (!p || p.status !== "ordered") return;
+  await db.supplierPay.update({ where: { id: p.id }, data: { status: "paid", paidAt: new Date() } });
+  await db.helpUpdate.create({ data: { requestId: p.requestId, kind: "info", text: `Заказ ${p.qty} ${p.request.unit} оплачен поставщику и едет в приют` } });
+  await notify(p.userId, { kind: "supplier", title: "Оплата отмечена", text: `Поставщик везёт ${p.qty} ${p.request.unit} в приют. Когда приют подтвердит получение, здесь появится чек ОФД.`, href: `/track?code=${p.code}` });
+  revalidatePath("/", "layout");
 }

@@ -18,6 +18,7 @@ if (existsSync(".env")) {
 
 import { CLINICS, CLINIC_REVIEWS } from "./clinics";
 import { LOST, streetReports } from "./street";
+import { ensureSections } from "./sections";
 
 const db = new PrismaClient();
 const hash = (pw: string) => {
@@ -134,11 +135,18 @@ async function main() {
     await ensureDemoMember();
     await ensureUrgent();
     await ensureDemoFlags();
+    await ensureSections(db, enc);
     await ensureOwnerSafe();
+    await ensureStockPhotos();
     return;
   }
   // очищаем в порядке зависимостей
   await db.auditLog.deleteMany();
+  await db.notification.deleteMany();
+  await db.supplierPay.deleteMany();
+  await db.story.deleteMany();
+  await db.wish.deleteMany();
+  await db.showVote.deleteMany();
   await db.lostResponse.deleteMany();
   await db.lostPost.deleteMany();
   await db.streetReport.deleteMany();
@@ -290,7 +298,9 @@ async function main() {
   await ensureDemoMember();
   await ensureUrgent();
   await ensureDemoFlags();
+  await ensureSections(db, enc);
   await ensureOwnerSafe();
+  await ensureStockPhotos();
   console.log(`✓ ${SHELTERS.length} приютов, ${PETS.length} животных, ${REQ.length} запросов, ${FUND.length} сборов, ${OPP.length} волонтёрских задач`);
 }
 
@@ -394,6 +404,17 @@ async function ensureDemoMember() {
     await db.opportunity.update({ where: { id: op.id }, data: { taken: { increment: 1 } } });
   }
   await db.booking.updateMany({ where: { code: { in: ["VT-DEMO-01", "EV-DEMO-01"] }, userId: null }, data: { userId: m.id } });
+  // оплата напрямую поставщику (Пример): одна доставлена с чеком ОФД, одна оплачена и едет
+  const food = await db.helpRequest.findFirst({ where: { category: "food", unit: "кг", status: { in: ["open", "progress"] } }, orderBy: { createdAt: "asc" } });
+  if (food) {
+    await db.supplierPay.create({ data: { code: "PS-DEMO-01", requestId: food.id, supplier: "sytyi-hvost", qty: 20, amount: 23000, name: "Дана", contactEnc: enc("+7 701 000 00 01"), userId: m.id, status: "delivered", ofd: "ФП 2841073516 · Пример", receiptSum: 23000, paidAt: daysAgo(3), deliveredAt: daysAgo(2), createdAt: daysAgo(3) } });
+    await db.supplierPay.create({ data: { code: "PS-DEMO-02", requestId: food.id, supplier: "hvost-i-ko", qty: 10, amount: 13000, name: "Дана", contactEnc: enc("+7 701 000 00 01"), userId: m.id, status: "paid", paidAt: daysAgo(0), createdAt: daysAgo(0) } });
+  }
+  await db.notification.createMany({ data: [
+    { userId: m.id, kind: "supplier", title: "Приют получил заказ", text: "20 кг доставлены в приют. Чек ОФД: ФП 2841073516 · Пример. Его можно проверить на сайте ОФД.", href: "/track?code=PS-DEMO-01", createdAt: daysAgo(2) },
+    { userId: m.id, kind: "booking", title: "Запись VT-DEMO-01: подтверждено", text: "Время закреплено за вами. Ответ: Ждём вас, возьмите ветпаспорт.", href: "/track?code=VT-DEMO-01", createdAt: daysAgo(1) },
+    { userId: m.id, kind: "application", title: "Приют позвонит вам", text: "Статус анкеты AD-DEMO-02 изменился. Держите телефон рядом.", href: "/track?code=AD-DEMO-02", createdAt: daysAgo(0) },
+  ] });
   const pets = await db.pet.findMany({ where: { status: { not: "adopted" } }, take: 3, orderBy: { arrivedAt: "asc" } });
   for (const p of pets) await db.favorite.create({ data: { userId: m.id, petId: p.id } });
   await db.auditLog.createMany({
@@ -458,3 +479,24 @@ main().then(() => db.$disconnect()).catch(async (e) => {
   await db.$disconnect();
   process.exit(1);
 });
+
+/**
+ * Фото-примеры с Unsplash для демо-карточек (public/photos, авторы — src/lib/stock-photos.ts).
+ * Ставятся только там, где фото ещё нет: настоящие фото, загруженные приютом, не трогаем.
+ */
+async function ensureStockPhotos() {
+  const pets: Record<string, string> = {
+    "Бублик": "sai-kamal", "Луна": "richard-callupe", "Граф": "anatoly-maltsev-2", "Барни": "celine-druguet", "Найда": "anatoly-maltsev-1",
+    "Рыжик": "priyansh-patidar", "Чара": "jane-thomson", "Кекс": "ranjit-mirdha", "Ветер": "acidfern", "Тоша": "vadim-kaipov", "Альма": "shashwat-narkhede",
+    "Ириска": "alexander-andrews", "Маркиз": "jonathan-ikemura", "Тыковка": "christian-lendl", "Шерхан": "zane-lee", "Мята": "tuqa-nabi", "Соня": "kari-shea",
+  };
+  for (const [name, f] of Object.entries(pets)) await db.pet.updateMany({ where: { name, photoUrl: null }, data: { photoUrl: `/photos/${f}.jpg` } });
+  const stories: Record<string, string> = {
+    "keks-snova-vidit": "ranjit-mirdha", "baron-i-pustaya-dacha": "anatoly-maltsev-3", "rizhik-vernulsya": "stefan-szankowski",
+    "subbota-v-druge": "shashwat-narkhede", "pismo-alma-polgoda": "shashwat-narkhede", "pismo-pugovka": "sajad-nori",
+  };
+  for (const [slug, f] of Object.entries(stories)) await db.story.updateMany({ where: { slug, photo: null }, data: { photo: `/photos/${f}.jpg` } });
+  const funds: Record<string, string> = { "kittens-december": "anton-darius", "sterilization-shans": "marco-biondi" };
+  for (const [slug, f] of Object.entries(funds)) await db.fundraiser.updateMany({ where: { slug, photo: null }, data: { photo: `/photos/${f}.jpg` } });
+  console.log("✓ Фото-примеры Unsplash");
+}

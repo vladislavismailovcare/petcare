@@ -4,6 +4,12 @@
   Pet Care — визуальная система «Арка»
   Хвоя (pine) — доверие и спокойствие, Слоновая кость (ivory) — тепло дома,
   Глина (clay) — действие, Латунь (brass) — проверка и прозрачность, Шалфей (sage) — забота.
+
+  Цвет закреплён за действием (так пользователь привыкает с первого экрана):
+    clay  (btn-primary) — ОТДАТЬ: перевести деньги, привезти вещь, подарить, отметить животное в беде;
+    pine  (btn-dark)    — ПРИЙТИ: взять домой, познакомиться, записаться, отправить заявку;
+    brass (печати, чеки) — ПРОВЕРЕНО: уровень доверия, сверенный чек, отчёт. Кнопок латунного цвета нет.
+  Контраст: мелкий текст не светлее ink-500 (≥ 4,5:1 на ivory). Зелёный шалфей и pine-300 — только для фона и декора.
 */
 @theme {
   --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
@@ -43,8 +49,8 @@
 
   --color-ink: #1b1b18;
   --color-ink-700: #3a3a35;
-  --color-ink-500: #6b6a62;
-  --color-ink-400: #8d8b82;
+  --color-ink-500: #625f57;
+  --color-ink-400: #6f6c63; /* был #8d8b82 (3,2:1) — для мелкого текста на ivory не хватало контраста */
   --color-ink-300: #b5b2a8;
 
   --radius-4xl: 2rem;
@@ -82,6 +88,7 @@
   }
   body {
     @apply bg-ivory text-ink antialiased;
+    line-height: 1.55;
     font-feature-settings: "ss01", "cv11";
   }
   ::selection {
@@ -95,13 +102,17 @@
   h1, h2, h3 {
     text-wrap: balance;
   }
+  /* одна толщина линии у всех иконок: контурные, 1.75 — независимо от того, что передали в компонент */
+  svg.lucide {
+    stroke-width: 1.75;
+  }
   p {
     text-wrap: pretty;
   }
 }
 
 @utility container-x {
-  @apply mx-auto w-full max-w-[1200px] px-4 sm:px-6 lg:px-8;
+  @apply mx-auto w-full max-w-[1320px] px-4 sm:px-6 lg:px-10 2xl:max-w-[1400px];
 }
 @utility font-display {
   font-family: var(--font-display);

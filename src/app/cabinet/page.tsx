@@ -5,8 +5,13 @@ import { db } from "@/lib/db";
 import { DEMO_DENIED, isDemoCode, isDemoUser, requireShelter } from "@/lib/auth";
 import { decrypt } from "@/lib/crypto";
 import { logout } from "@/app/actions";
-import { addReport, closeRequest, confirmDonation, createRequest, receivePledge, setApplicationStatus, setPetStatus, setRequisites } from "./actions";
+import { SUPPLY_STATUS, supplierBySlug } from "@/lib/suppliers";
+import { addReport, cancelSupplierPay, closeRequest, confirmDonation, createRequest, deliverSupplierPay, receivePledge, setApplicationStatus, setPetStatus, setRequisites } from "./actions";
 import { FundForm, PetForm, PhotosForm } from "@/components/ShelterForms";
+import { PhotoField } from "@/components/SectionForms";
+import { createWish, deliverWish } from "@/app/sections/actions";
+import { PRODUCTS, WISH_STATUS, productBySlug } from "@/lib/shop";
+import { hoursText, responseStats } from "@/lib/trust";
 import { APPLICATION_STATUS, CHANNEL, EXPERIENCE, HELP_CATEGORY, HOUSING, PET_STATUS, PLEDGE_WAY, REQUEST_STATUS, URGENCY } from "@/lib/catalog";
 import { dateTime, money, petNo } from "@/lib/format";
 import { PetArt } from "@/components/cards";
@@ -28,13 +33,15 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
     where: { id: u.shelterId },
     include: {
       pets: { orderBy: { number: "asc" }, include: { applications: { orderBy: { createdAt: "desc" } } } },
-      requests: { orderBy: { createdAt: "desc" }, include: { pledges: { orderBy: { createdAt: "desc" } } } },
+      requests: { orderBy: { createdAt: "desc" }, include: { pledges: { orderBy: { createdAt: "desc" } }, supplierPays: { where: { status: { in: ["ordered", "paid"] } }, orderBy: { createdAt: "asc" } } } },
       fundraisers: { include: { reports: true, donations: { where: { status: "pending" }, orderBy: { createdAt: "asc" } } }, orderBy: { createdAt: "desc" } },
     },
   });
   const pendingDonations = sh.fundraisers.flatMap((f) => f.donations.map((d) => ({ ...d, f })));
   const apps = sh.pets.flatMap((p) => p.applications.map((a) => ({ ...a, pet: p })));
+  const [wishes, resp] = await Promise.all([db.wish.findMany({ where: { shelterSlug: sh.slug }, orderBy: { createdAt: "desc" }, take: 20 }), responseStats(sh.id)]);
   const openPledges = sh.requests.flatMap((r) => r.pledges.filter((p) => p.status === "promised").map((p) => ({ ...p, r })));
+  const supplyPays = sh.requests.flatMap((r) => r.supplierPays.map((p) => ({ ...p, r })));
 
   return (
     <div className="container-x pt-10">
@@ -57,7 +64,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
       <div className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           [apps.filter((a) => a.status === "new").length, "новых анкет"],
-          [openPledges.length + pendingDonations.length, "переводов и обещаний ждут подтверждения"],
+          [openPledges.length + pendingDonations.length + supplyPays.length, "переводов и обещаний ждут подтверждения"],
           [sh.requests.filter((r) => ["open", "progress"].includes(r.status)).length, "открытых запросов"],
           [sh.pets.filter((p) => p.status !== "adopted").length, "животных на сайте"],
         ].map(([v, l]) => (
@@ -97,6 +104,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
 
       {/* Анкеты */}
       <Section title="Анкеты будущих владельцев">
+        <p className="-mt-2 mb-5 rounded-2xl bg-brass-50 px-4 py-3 text-[13.5px] text-brass-700 ring-1 ring-brass-100">Ваше время ответа: <b>{hoursText(resp.median)}</b>{resp.within48 !== null && <> · {resp.within48}% анкет за 48 часов</>}{resp.waiting > 0 && <> · ждут ответа: <b>{resp.waiting}</b></>}. Его видят все в паспорте проверки приюта: быстрый ответ — главный повод выбрать вас.</p>
         <div className="grid gap-3">
           {apps.length === 0 && <p className="text-ink-500">Пока анкет нет.</p>}
           {apps.map((a) => (
@@ -142,6 +150,37 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
         </div>
       </Section>
 
+      {/* Оплаты напрямую поставщику */}
+      {supplyPays.length > 0 && (
+        <Section title="Едет от поставщиков">
+          <p className="-mt-2 mb-4 max-w-2xl text-[13.5px] text-ink-500">Люди оплатили заказ магазину или ветаптеке напрямую. Когда поставщик привезёт, впишите фискальный признак (ФП) с чека ОФД: даритель и любой посетитель смогут проверить чек сами.</p>
+          <div className="grid gap-3 md:grid-cols-2">
+            {supplyPays.map((p) => {
+              const sup = supplierBySlug(p.supplier);
+              return (
+                <div key={p.id} className="card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold">{p.name} · {p.qty} {p.r.unit} · {p.amount.toLocaleString("ru-RU")} ₸</p>
+                    <Chip tone={p.status === "paid" ? "clay" : "brass"}>{SUPPLY_STATUS[p.status].label}</Chip>
+                  </div>
+                  <p className="text-[13px] text-ink-500">{p.r.title} · {sup?.name ?? p.supplier} · {p.code}</p>
+                  <form action={deliverSupplierPay} className="mt-3 grid gap-2 sm:grid-cols-[1fr_120px]">
+                    <As /><input type="hidden" name="id" value={p.id} />
+                    <input name="ofd" className="field !py-2.5" placeholder="ФП с чека ОФД" required={!demo} />
+                    <input name="receiptSum" type="number" min={0} className="field !py-2.5" placeholder="Сумма, ₸" defaultValue={p.amount} />
+                    <input name="receipt" className="field !py-2.5 sm:col-span-2" placeholder="Ссылка на чек (необязательно)" />
+                    <button className="btn-dark !py-2.5 !text-[13px] sm:col-span-2">Получили, чек приложен</button>
+                  </form>
+                  {p.status === "ordered" && !demo && (
+                    <form action={cancelSupplierPay} className="mt-2"><As /><input type="hidden" name="id" value={p.id} /><button className="text-[12.5px] font-semibold text-ink-400 hover:text-clay">Отменить заказ</button></form>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+      )}
+
       {/* Запросы */}
       <Section title="Запросы на помощь">
         <div className="grid gap-5 lg:grid-cols-[1fr_400px]">
@@ -177,7 +216,7 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
             <textarea name="details" rows={3} className="field resize-none" placeholder="Подробности и подтверждение (назначение врача, счёт)" required />
             <input name="dropoff" className="field" placeholder="Куда привезти" required />
             <label className="text-[13px] text-ink-500">Нужно в течение <input name="days" type="number" defaultValue={7} min={1} max={90} className="field mx-1 inline !w-20 !py-1.5" /> дней</label>
-            <button className="btn-primary">Отправить на проверку</button>
+            <button className="btn-dark">Отправить на проверку</button>
           </form>
         </div>
       </Section>
@@ -209,6 +248,44 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
         </div>
       </Section>
 
+      {/* Подарки через партнёров */}
+      <Section title="Подарки через партнёров">
+        <div className="grid gap-5 lg:grid-cols-[1fr_400px]">
+          <div className="grid content-start gap-3">
+            {wishes.length === 0 && <p className="text-ink-500">Просьб пока нет. Попросите вещь для конкретного животного: партнёр привезёт её бесплатно, даритель оплатит напрямую.</p>}
+            {wishes.map((w) => {
+              const pr = productBySlug(w.product);
+              return (
+                <div key={w.id} className="card p-5">
+                  <p className="flex flex-wrap items-center gap-2 font-bold">{pr?.title ?? w.product}{w.size && ` · ${w.size}`}{w.qty > 1 && ` × ${w.qty}`} <Chip tone={w.status === "delivered" ? "pine" : w.status === "open" ? "ink" : "clay"}>{WISH_STATUS[w.status]?.label}</Chip></p>
+                  <p className="mt-1 text-[13px] text-ink-500">«{w.reason}»{w.donorName && <> · даритель {w.donorName}, {w.code}</>}</p>
+                  {["reserved", "paid"].includes(w.status) && (
+                    <form action={deliverWish} className="mt-3 grid gap-2"><As />
+                      <input type="hidden" name="id" value={w.id} />
+                      <PhotoField label="Фото вещи на животном" hint="Его увидит даритель и все на странице подарков" />
+                      <input name="thanks" className="field !py-2 text-[13px]" placeholder="Пара слов дарителю" />
+                      <button className="btn-dark !py-2.5 !text-[13px]">Подарок получен</button>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <form action={createWish} className="card grid content-start gap-3 p-5"><As />
+            <p className="font-bold text-pine">Попросить вещь</p>
+            <select name="product" className="field !py-2.5 text-[13.5px]" required>{PRODUCTS.map((p) => <option key={p.slug} value={p.slug}>{p.title} — {money(p.price)}</option>)}</select>
+            <div className="grid grid-cols-[1fr_90px_80px] gap-2">
+              <select name="pet" className="field !py-2.5 text-[13.5px]" defaultValue=""><option value="">Для всего приюта</option>{sh.pets.filter((p) => p.status !== "adopted").map((p) => <option key={p.id} value={p.slug}>{p.name}</option>)}</select>
+              <select name="size" className="field !py-2.5 text-[13.5px]" defaultValue=""><option value="">Размер</option>{["XS", "S", "M", "L", "XL", "XXL"].map((x) => <option key={x}>{x}</option>)}</select>
+              <input name="qty" type="number" min={1} max={10} defaultValue={1} className="field !py-2.5 text-[13.5px]" aria-label="Количество" />
+            </div>
+            <textarea name="reason" className="field !py-2 text-[13.5px]" rows={2} required minLength={10} maxLength={200} placeholder="Зачем: «Бублик мёрзнет, короткая шерсть»" />
+            <button className="btn-dark !py-2.5 !text-[13.5px]">Опубликовать просьбу</button>
+            <p className="text-[12px] leading-snug text-ink-500">Даритель платит партнёру напрямую, партнёр везёт вещь вам. Вы подтверждаете получение фото.</p>
+          </form>
+        </div>
+      </Section>
+
       {/* Отчёты */}
       <Section title="Сборы и отчёты">
         <div className="grid gap-5 lg:grid-cols-[1fr_400px]">
@@ -219,13 +296,25 @@ export default async function Cabinet({ searchParams }: { searchParams: Promise<
               <p className="flex flex-wrap items-center gap-2 font-bold">{f.title} {f.status === "moderation" ? <Chip tone="brass">На проверке</Chip> : f.status === "active" ? <Chip tone="clay">Идёт сбор</Chip> : <Chip tone="pine">Завершён</Chip>}</p>
               <p className="text-[13px] text-ink-500">Собрано {money(f.raised)} · отчитано {money(f.reports.reduce((a, r) => a + r.amount, 0))}</p>
               <ul className="mt-3 space-y-1 text-[13px]">{f.reports.map((r) => <li key={r.id}>• {r.label}: {money(r.amount)} {r.checked ? <span className="text-brass-700">✓ сверено</span> : <span className="text-ink-400">ждёт сверки</span>}</li>)}</ul>
-              <form action={addReport} className="mt-3 grid gap-2 sm:grid-cols-[1fr_110px_1fr_auto]"><As />
-                <input type="hidden" name="id" value={f.id} />
-                <input name="label" className="field !py-2 text-[13px]" placeholder="На что" required />
-                <input name="amount" type="number" className="field !py-2 text-[13px]" placeholder="₸" required />
-                <input name="receipt" className="field !py-2 text-[13px]" placeholder="№ чека / счёта" required />
-                <button className="btn-dark !px-4 !py-2 !text-[13px]">+</button>
-              </form>
+              <details className="mt-3 rounded-2xl bg-ivory p-3 ring-1 ring-ink/5">
+                <summary className="cursor-pointer text-[13.5px] font-bold text-pine">+ Добавить чек в отчёт</summary>
+                <form action={addReport} className="mt-3 grid gap-2"><As />
+                  <input type="hidden" name="id" value={f.id} />
+                  <div className="grid gap-2 sm:grid-cols-[1fr_120px]">
+                    <input name="label" className="field !py-2 text-[13px]" placeholder="На что: «Операция Кекса»" required />
+                    <input name="amount" type="number" className="field !py-2 text-[13px]" placeholder="Сумма, ₸" required />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input name="store" className="field !py-2 text-[13px]" placeholder="Кому заплатили" />
+                    <input name="receipt" className="field !py-2 text-[13px]" placeholder="№ чека / счёта" required />
+                    <input name="ofd" className="field !py-2 text-[13px]" placeholder="ФП чека (ОФД)" />
+                  </div>
+                  <textarea name="items" className="field !py-2 text-[13px]" rows={2} placeholder={"Позиции, по строке: Корм 15 кг × 2 × 18500"} />
+                  <input name="note" className="field !py-2 text-[13px]" placeholder="Пара слов: что изменилось" />
+                  <PhotoField label="Фото «что произошло после»" hint="Корм на складе, животное после операции. Увидят после сверки модератором." />
+                  <button className="btn-dark !py-2.5 !text-[13px]">Отправить на сверку</button>
+                </form>
+              </details>
             </div>
           ))}
         </div>

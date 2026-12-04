@@ -3,11 +3,12 @@ import Link from "next/link";
 import { BOOKING_KIND, BOOKING_STATUS, SERVICES } from "@/lib/vets";
 import { eventBySlug, jobBySlug } from "@/lib/events";
 import { redirect } from "next/navigation";
-import { ArrowUpRight, HandHeart, Heart, LogOut, MonitorSmartphone, PawPrint, Receipt, ShieldCheck, Users, Stethoscope, CalendarDays, Briefcase, MapPin, Sparkles } from "lucide-react";
+import { ArrowUpRight, Bell, HandHeart, Store, Heart, LogOut, MonitorSmartphone, PawPrint, Receipt, ShieldCheck, Users, Stethoscope, CalendarDays, Briefcase, MapPin, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { logout } from "@/app/actions";
-import { endOtherSessions, endSession, toggleFavorite } from "./actions";
+import { endOtherSessions, endSession, markAllRead, toggleFavorite } from "./actions";
+import { SUPPLY_STATUS, supplierBySlug } from "@/lib/suppliers";
 import { PetCard } from "@/components/cards";
 import { ClaimCodes } from "@/components/ClaimCodes";
 import { DeleteAccountForm, PasswordForm, ProfileForm } from "@/components/forms";
@@ -28,7 +29,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const u = await requireUser("/me");
   if (u.role !== "member") redirect(homeFor(u.role));
   const { welcome } = await searchParams;
-  const [user, apps, pledges, donations, signups, favs, sessions, events, bookings, street, lost] = await Promise.all([
+  const [user, apps, pledges, donations, signups, favs, sessions, events, bookings, street, lost, notes, supplyPays] = await Promise.all([
     db.user.findUniqueOrThrow({ where: { id: u.id } }),
     db.application.findMany({ where: { userId: u.id }, include: { pet: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
     db.pledge.findMany({ where: { userId: u.id }, include: { request: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
@@ -40,11 +41,14 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
     db.booking.findMany({ where: { userId: u.id }, orderBy: { createdAt: "desc" } }),
     db.streetReport.findMany({ where: { userId: u.id }, orderBy: { createdAt: "desc" } }),
     db.lostPost.findMany({ where: { userId: u.id }, select: { kind: true } }),
+    db.notification.findMany({ where: { userId: u.id }, orderBy: { createdAt: "desc" }, take: 12 }),
+    db.supplierPay.findMany({ where: { userId: u.id }, include: { request: { include: { shelter: true } } }, orderBy: { createdAt: "desc" } }),
   ]);
+  const unread = notes.filter((n) => !n.readAt).length;
   const clinicNames = Object.fromEntries((await db.clinic.findMany({ where: { slug: { in: bookings.filter((b) => b.kind === "vet").map((b) => b.target) } }, select: { slug: true, name: true } })).map((c) => [c.slug, c.name]));
   const confirmedDonations = donations.filter((d) => d.status === "confirmed");
   const donated = confirmedDonations.reduce((a, d) => a + d.amount, 0);
-  const actions = apps.length + pledges.length + donations.length + signups.length + bookings.length + street.length;
+  const actions = apps.length + pledges.length + supplyPays.length + donations.length + signups.length + bookings.length + street.length;
   const k = kindness({ apps, pledges, donations: confirmedDonations, signups, street, lost, bookings });
 
   return (
@@ -69,6 +73,36 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         </div>
         <form action={logout}><button className="btn-ghost !py-2.5"><LogOut className="size-4" /> Выйти</button></form>
       </div>
+
+      {/* ——— Уведомления о статусах ——— */}
+      <section id="notifications" className="mt-8 scroll-mt-32 rounded-4xl bg-paper p-6 ring-1 ring-ink/5 sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2.5 font-display text-[30px] leading-none font-semibold text-pine">
+            <Bell className="size-6 text-clay" /> Уведомления
+            {unread > 0 && <span className="rounded-full bg-clay px-2.5 py-0.5 font-sans text-[13px] font-bold text-ivory">{unread} новых</span>}
+          </h2>
+          {unread > 0 && <form action={markAllRead}><button className="btn-ghost !py-2 !text-[13px]">Отметить прочитанными</button></form>}
+        </div>
+        {notes.length === 0 ? (
+          <p className="mt-4 max-w-2xl text-[14px] text-ink-500">Здесь появится, когда приют ответит на анкету, получит вашу помощь, подтвердит перевод или приложит чек ОФД. Не нужно проверять номера вручную.</p>
+        ) : (
+          <ul className="mt-5 grid gap-2.5 lg:grid-cols-2">
+            {notes.map((n) => {
+              const body = (
+                <>
+                  <span className="flex items-start justify-between gap-3">
+                    <b className="text-[14.5px] text-ink">{n.title}</b>
+                    <span className="shrink-0 text-[11.5px] text-ink-400">{dateTime(n.createdAt)}</span>
+                  </span>
+                  <span className="mt-1 block text-[13px] leading-relaxed text-ink-500">{n.text}</span>
+                </>
+              );
+              const cls = `block rounded-2xl p-4 ring-1 transition ${n.readAt ? "bg-ivory/60 ring-ink/5" : "bg-linen/70 ring-clay/30"}`;
+              return <li key={n.id}>{n.href ? <Link href={n.href} className={`${cls} hover:ring-clay/50`}>{body}</Link> : <div className={cls}>{body}</div>}</li>;
+            })}
+          </ul>
+        )}
+      </section>
 
       {/* ——— Уровень помощи и доброты ——— */}
       <section id="kindness" className="mt-8 grid gap-4 overflow-hidden rounded-4xl bg-pine p-6 text-ivory sm:p-8 lg:grid-cols-[1.1fr_1fr]">
@@ -151,6 +185,15 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
                 <span className="ml-2 text-[12.5px] text-ink-400">запрос: {REQUEST_STATUS[p.request.status]?.label.toLowerCase()}</span>
               </Row>
             ))}
+            {supplyPays.map((p) => {
+              const st = SUPPLY_STATUS[p.status] ?? SUPPLY_STATUS.ordered;
+              return (
+                <Row key={p.id} icon={<Store className="size-4" />} kind={`Оплата поставщику · ${money(p.amount)}`} code={p.code} title={p.request.title} href={`/track?code=${p.code}`} meta={`${p.request.shelter.name} · ${p.qty} ${p.request.unit} · ${supplierBySlug(p.supplier)?.name ?? p.supplier}`}>
+                  <Chip tone={p.status === "delivered" ? "pine" : p.status === "cancelled" ? "clay" : "brass"}>{st.label}</Chip>
+                  {p.ofd && <span className="ml-2 font-mono text-[12px] text-ink-500">чек ОФД: {p.ofd}</span>}
+                </Row>
+              );
+            })}
             {donations.map((d) => (
               <Row key={d.id} icon={<Receipt className="size-4" />} kind={`Пожертвование · ${money(d.amount)}`} code={d.code} title={d.fundraiser.title} href={`/donate/${d.fundraiser.slug}`} meta={`${d.fundraiser.shelter.name} · ${dateTime(d.createdAt)}`}>
                 {d.status === "pending" ? <Chip tone="brass">Приют сверяет перевод</Chip> : <Chip tone={d.fundraiser.status === "reported" ? "pine" : "brass"}>{d.fundraiser.status === "reported" ? "Отчёт с чеками опубликован" : d.fundraiser.status === "done" ? "Цель собрана, ждём отчёт" : "Сбор идёт"}</Chip>}

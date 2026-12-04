@@ -3,7 +3,7 @@ import { startTransition, useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { CheckCircle2, Copy, Eye, EyeOff, Loader2, Lock, MessageCircle, Phone, Send } from "lucide-react";
-import { applyForPet, applyShelter, complain, donate, login, pledge, signUp, signup, type FormState } from "@/app/actions";
+import { applyForPet, applyShelter, complain, donate, login, orderSupplier, pledge, signUp, signup, type FormState } from "@/app/actions";
 import { changePassword, deleteAccount, updateProfile } from "@/app/me/actions";
 import { CITIES, SHELTER_KIND } from "@/lib/catalog";
 import { toast } from "./Toast";
@@ -161,7 +161,7 @@ export function AdoptionForm({ petId, petName, city }: { petId: string; petName:
       )}
       <Consent />
       <Error state={state} />
-      <Submit pending={pending}>Хочу познакомиться</Submit>
+      <Submit pending={pending} tone="dark">Хочу познакомиться</Submit>
       <p className="flex items-center justify-center gap-1.5 text-[12px] text-ink-400"><Lock className="size-3.5" /> Без регистрации. Паспортные данные — только при подписании договора в приюте.</p>
     </form>
   );
@@ -194,6 +194,56 @@ export function PledgeForm({ requestId, unit, left }: { requestId: string; unit:
       <Consent />
       <Error state={state} />
       <Submit pending={pending}>Я закрою эту часть</Submit>
+    </form>
+  );
+}
+
+/* ——— Оплата напрямую поставщику: деньги идут магазину, товар — в приют, чек ОФД — в отчёт ——— */
+export type SupplierOption = { slug: string; name: string; kind: string; bin: string; unitPrice: number; pay: string; delivery: string; demo: boolean };
+export function SupplierPayForm({ requestId, unit, left, suppliers }: { requestId: string; unit: string; left: number; suppliers: SupplierOption[] }) {
+  const [state, action, pending] = useActionState(orderSupplier as Action, null);
+  const [pick, setPick] = useState(suppliers[0]?.slug ?? "");
+  const [qty, setQty] = useState(Math.min(left, Math.max(1, Math.round(left / 4))));
+  const sup = suppliers.find((x) => x.slug === pick);
+  if (state?.ok) return <Success title="Заказ у поставщика" text={state.message} code={state.code} />;
+  return (
+    <form onSubmit={keep(action)} className="grid gap-4">
+      <Honeypot />
+      <input type="hidden" name="requestId" value={requestId} />
+      <fieldset className="grid gap-2">
+        <legend className="label">Поставщик</legend>
+        {suppliers.map((x) => (
+          <label key={x.slug} className={clsx("flex cursor-pointer gap-3 rounded-2xl p-3.5 text-[13px] ring-1 transition", pick === x.slug ? "bg-linen/70 ring-clay/40" : "bg-paper ring-ink/5 hover:ring-ink/15")}>
+            <input type="radio" name="supplier" value={x.slug} checked={pick === x.slug} onChange={() => setPick(x.slug)} className="mt-1 size-4 shrink-0 accent-clay" />
+            <span className="min-w-0">
+              <span className="flex flex-wrap items-center gap-1.5 font-bold text-pine">
+                {x.name}
+                {x.demo && <span className="rounded-md bg-brass-50 px-1.5 py-0.5 text-[10.5px] font-bold text-brass-700 ring-1 ring-brass-100">Пример</span>}
+              </span>
+              <span className="mt-0.5 block text-ink-500">{x.kind} · ≈ {x.unitPrice.toLocaleString("ru-RU")} ₸ за {unit}</span>
+              <span className="mt-0.5 block text-[12px] text-ink-400">БИН {x.bin} · {x.delivery}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <div>
+        <label className="label" htmlFor="s-qty">Сколько оплатите ({unit})</label>
+        <input id="s-qty" name="qty" type="number" min={1} max={Math.max(left, 1)} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} className="field" required />
+        {sup && <p className="mt-1.5 text-[13px] text-ink-700">К оплате поставщику: <b>{(Math.min(qty, Math.max(left, 1)) * sup.unitPrice).toLocaleString("ru-RU")} ₸</b> <span className="text-ink-400">· {sup.pay}</span></p>}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className="label" htmlFor="s-name">Имя</label>
+          <input id="s-name" name="name" className="field" required />
+        </div>
+        <div>
+          <label className="label" htmlFor="s-contact">Телефон для счёта</label>
+          <input id="s-contact" name="contact" className="field" placeholder="+7" required inputMode="tel" />
+        </div>
+      </div>
+      <Consent text="Согласен(на) на обработку персональных данных. Телефон получит только поставщик, чтобы выставить счёт; он хранится в зашифрованном виде." />
+      <Error state={state} />
+      <Submit pending={pending} tone="dark">Заказать у поставщика</Submit>
     </form>
   );
 }
@@ -335,7 +385,7 @@ export function ShelterForm() {
       </div>
       <Consent text="Согласен(на) на обработку данных и проверку документов организации модератором Pet Care." />
       <Error state={state} />
-      <Submit pending={pending}>Отправить на проверку</Submit>
+      <Submit pending={pending} tone="dark">Отправить на проверку</Submit>
     </form>
   );
 }
@@ -386,7 +436,7 @@ export function RegisterForm({ next }: { next?: string }) {
       <PasswordField id="r-pw2" name="password2" label="Повторите пароль" auto="new-password" />
       <Consent text="Согласен(на) на обработку персональных данных по Закону РК «О персональных данных и их защите». Аккаунт можно удалить в любой момент в личном кабинете." />
       <Error state={state} />
-      <Submit pending={pending}>Создать аккаунт</Submit>
+      <Submit pending={pending} tone="dark">Создать аккаунт</Submit>
     </form>
   );
 }

@@ -6,9 +6,11 @@ import { ArrowLeft, BadgeCheck, CheckCircle2, Clock, FileText } from "lucide-rea
 import { db } from "@/lib/db";
 import { PetArt } from "@/components/cards";
 import { ComplaintForm, DonateForm } from "@/components/forms";
-import { Chip, DemoBadge, Progress, TrustDots } from "@/components/ui";
+import { Receipt, ReportPhoto } from "@/components/Receipt";
+import { Chip, DemoBadge, Progress, StockCredit, TrustDots } from "@/components/ui";
 import { CITIES } from "@/lib/catalog";
 import { date, daysLeft, money, num, pct, plural, since } from "@/lib/format";
+import { VerifyLinks } from "@/components/VerifyLinks";
 
 export const dynamic = "force-dynamic";
 
@@ -36,8 +38,8 @@ export default async function FundPage({ params }: { params: Promise<{ slug: str
           <div className="grid gap-8 md:grid-cols-[220px_1fr] md:items-end">
             {f.photo ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={photoSrc("fund", f.slug, f.photo)} alt={`Фото с места: ${f.title}`} className="arch aspect-[5/6] w-full object-cover" />
-            ) : f.pet ? <PetArt pet={f.pet} /> : <div className="arch grid aspect-[5/6] place-items-center bg-linen font-display text-[64px] font-semibold text-pine">{pct(f.raised, f.goal)}%</div>}
+              <div><img src={photoSrc("fund", f.slug, f.photo)} alt={`Фото с места: ${f.title}`} className="arch aspect-[5/6] w-full object-cover" /><StockCredit src={f.photo} /></div>
+            ) : f.pet ? <div><PetArt pet={f.pet} /><StockCredit src={f.pet.photoUrl} /></div> : <div className="arch grid aspect-[5/6] place-items-center bg-linen font-display text-[64px] font-semibold text-pine">{pct(f.raised, f.goal)}%</div>}
             <div>
               {active && f.urgent && <Chip tone="clay" className="mr-2 !bg-clay !text-white">Срочный сбор</Chip>}
               {active ? <Chip tone="clay">Идёт сбор{dl !== null && dl >= 0 && ` · ещё ${dl} ${plural(dl, "день", "дня", "дней")}`}</Chip> : f.status === "reported" ? <Chip tone="pine"><CheckCircle2 className="size-3.5" /> Цель достигнута, отчёт опубликован</Chip> : <Chip tone="brass">Цель достигнута, ждём отчёт</Chip>}
@@ -90,6 +92,24 @@ export default async function FundPage({ params }: { params: Promise<{ slug: str
             </div>
           </section>
 
+          {f.reports.some((r) => r.checked) && (
+            <section className="mt-12">
+              <p className="eyebrow text-pine-600">Что произошло после</p>
+              <h2 className="font-display mt-2 text-[34px] leading-tight font-semibold text-pine">Чеки, которые сверил модератор</h2>
+              <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-ink-700">Фискальный признак (ФП) — номер чека у оператора фискальных данных: по нему чек проверяется на сайте ОФД, нарисовать его нельзя.</p>
+              <div className="no-scrollbar -mx-2 mt-6 flex snap-x gap-5 overflow-x-auto px-2 pb-4">
+                {f.reports.filter((r) => r.checked).map((r) => (
+                  <div key={r.id} className="w-[290px] shrink-0 snap-start">
+                    <Receipt r={r} />
+                    <div className="mt-4"><ReportPhoto r={r} /></div>
+                    {r.note && <p className="mt-3 text-[13.5px] leading-relaxed text-ink-700">{r.note}</p>}
+                  </div>
+                ))}
+              </div>
+              <VerifyLinks kind="ofd" className="mt-4 max-w-2xl" />
+            </section>
+          )}
+
           <section className="mt-12">
             <p className="eyebrow text-clay">Поддержали недавно</p>
             <ul className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -118,6 +138,13 @@ export default async function FundPage({ params }: { params: Promise<{ slug: str
                 <Link href={`/shelters/${f.shelter.slug}`} className="btn-dark mt-5 w-full">Нужды приюта</Link>
               </>
             )}
+          </div>
+          <div className="mt-4 rounded-4xl bg-ivory p-6 ring-1 ring-ink/5">
+            <p className="text-[13px] font-bold text-pine">Что будет после перевода</p>
+            <ol className="mt-3 space-y-2.5 text-[13px] leading-snug text-ink-700">
+              {["Вы получаете номер-след DN-", "Приют сверяет перевод с выпиской и жмёт «Пришло»", "Приют платит клинике или магазину и прикладывает чек ОФД", "Модератор сверяет чек со сметой", "По номеру вы видите чек, фото и чем всё закончилось"].map((t, i) => <li key={t} className="flex gap-2.5"><span className="font-display text-[17px] leading-none font-semibold text-clay-700">{i + 1}</span>{t}</li>)}
+            </ol>
+            <Link href={`/shelters/${f.shelter.slug}/check`} className="mt-4 inline-block text-[13px] font-bold text-pine underline underline-offset-4">Паспорт проверки приюта</Link>
           </div>
           <div className="mt-4 px-2"><ComplaintForm target={`fund:${f.slug}`} /></div>
         </aside>

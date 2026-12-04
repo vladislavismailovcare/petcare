@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { TRUST_LEVELS, trustLevel, type TrustFlags } from "@/lib/catalog";
 import { pct } from "@/lib/format";
+import { stockCredit } from "@/lib/stock-photos";
 
 const ICONS: Record<string, LucideIcon> = {
   bowl: Soup, pill: Pill, box: Box, car: Car, stethoscope: Stethoscope, hand: HandHeart,
@@ -137,5 +138,16 @@ export function Stat({ value, label, light }: { value: React.ReactNode; label: s
       <p className={clsx("font-display text-[44px] leading-none font-semibold", light ? "text-ivory" : "text-pine")}>{value}</p>
       <p className={clsx("mt-2 text-[13px] leading-snug", light ? "text-ivory/60" : "text-ink-500")}>{label}</p>
     </div>
+  );
+}
+
+/** Подпись под фото-примером с Unsplash: «Пример · фото: автор / Unsplash». Для настоящих фото ничего не рисует. */
+export function StockCredit({ src, className }: { src?: string | null; className?: string }) {
+  const author = stockCredit(src);
+  if (!author) return null;
+  return (
+    <p className={clsx("mt-2 text-center text-[11px] text-ink-500", className)} title="Фото-пример с Unsplash. Настоящие фото приют загружает в кабинете.">
+      <span className="font-bold tracking-wide uppercase">Пример</span> · фото: {author} / Unsplash
+    </p>
   );
 }

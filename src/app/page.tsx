@@ -11,6 +11,9 @@ import { Reveal } from "@/components/Reveal";
 import { openState, parseJSON, type Hours } from "@/lib/vets";
 import { EVENTS } from "@/lib/events";
 import { getLang } from "@/lib/lang";
+import { upcomingShows } from "@/lib/shows";
+import { StoryArt } from "@/components/StoryCard";
+import { DemoBadge } from "@/components/ui";
 import { t } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
@@ -47,7 +50,13 @@ export default async function Home() {
   const streetKnown = street.reduce((x, r) => x + r.count, 0);
   const streetSafe = street.filter((r) => r.vaccinated).reduce((x, r) => x + r.count, 0);
   const lostActive = await db.lostPost.count({ where: { status: "active" } });
-  const nextEvent = [...EVENTS].sort((a, b) => +a.start - +b.start).find((e) => +e.start > Date.now());
+  const [story, wishesOpen, keks] = await Promise.all([
+    db.story.findFirst({ where: { status: "published" }, orderBy: [{ featured: "desc" }, { createdAt: "desc" }] }),
+    db.wish.count({ where: { status: "open" } }),
+    db.fundraiser.findFirst({ where: { slug: "keks-eyes" }, include: { reports: { where: { checked: true } }, shelter: true } }),
+  ]);
+  const show = upcomingShows()[0];
+  const nextEvent = [...EVENTS].sort((a, b) => +a.start - +b.start).find((e) => e.kind !== "show" && +e.start > Date.now());
 
   return (
     <>
@@ -68,7 +77,7 @@ export default async function Home() {
         <div className="container-x grid items-center gap-12 pt-10 pb-16 lg:grid-cols-[1.05fr_1fr] lg:pt-16 lg:pb-24">
           <div className="animate-rise">
             <p className="eyebrow flex items-center gap-2 text-clay">
-              <span className="h-px w-8 bg-clay" /> {L("Платформа помощи животным · Казахстан")}
+              <span className="h-px w-8 bg-clay" /> {lang === "kk" ? "Әр із үйге апарады" : "Каждый след ведёт домой"}
             </p>
             <h1 className="font-display mt-6 text-[56px] leading-[0.92] font-semibold text-pine sm:text-[84px] lg:text-[96px]">
               {lang === "kk" ? <><span className="italic font-medium text-clay">Ниеттен</span><br />нақты іске</> : <>От <span className="italic font-medium text-clay">«хочу помочь»</span><br />до действия</>}
@@ -77,8 +86,8 @@ export default async function Home() {
               {L("Приюты, волонтёры, будущие владельцы и благотворители в одной экосистеме. Вы не просто узнаёте о проблеме, а сразу видите, кому и чем помочь, и")} <b className="font-semibold text-pine">{L("видите результат своей помощи")}</b>.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <Link href="/pets" className="btn-primary">{L("Найти питомца")} <ArrowRight className="size-4" /></Link>
-              <Link href="/help" className="btn-ghost">{L("Помочь приюту сегодня")}</Link>
+              <Link href="/pets" className="btn-dark">{L("Найти питомца")} <ArrowRight className="size-4" /></Link>
+              <Link href="/help" className="btn-primary">{L("Помочь приюту сегодня")}</Link>
             </div>
             <dl className="mt-12 grid max-w-lg grid-cols-3 gap-4 border-t sm:gap-6 border-ink/10 pt-6">
               {[
@@ -187,28 +196,65 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* ——— ТРОПА: путь пользователя ——— */}
-      <section className="grain relative my-12 overflow-hidden bg-pine py-20 text-ivory sm:py-28">
-        <div className="container-x relative">
-          <SectionHead light eyebrow="Как это работает" title={<>Путь, который <span className="italic font-medium text-brass-300">не обрывается</span></>} text="Обычно помощь заканчивается переводом «куда-то». На Pet Care у каждого действия есть номер, статус и отчёт — вы видите след, который оставили." />
-          <ol className="relative grid gap-8 md:grid-cols-5">
-            <svg className="absolute top-7 left-0 hidden h-6 w-full md:block" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden>
-              <path d="M20 12 H 980" stroke="#d8bf8e" strokeWidth="1.5" strokeDasharray="2 9" strokeLinecap="round" className="animate-dash" />
-            </svg>
-            {[
-              ["Узнал", "Кампания, QR на вольере, пост друга или урок в школе"],
-              ["Выбрал", "Шесть понятных входов: взять, помочь, волонтёрить, узнать"],
-              ["Сделал", "Анкета, «я привезу», перевод приюту — без регистрации"],
-              ["Увидел результат", "Статус по номеру, фото доставки, отчёт с чеками"],
-              ["Остался", "Сообщество, события и новая задача рядом с домом"],
-            ].map(([t, d], i) => (
-              <li key={t} className="relative">
-                <span className="relative z-10 grid size-14 place-items-center rounded-full bg-pine-900 font-display text-[24px] font-semibold text-brass-300 ring-1 ring-brass/50">{i + 1}</span>
-                <h3 className="font-display mt-5 text-[28px] font-semibold">{t}</h3>
-                <p className="mt-2 text-[14px] leading-relaxed text-ivory/65">{d}</p>
-              </li>
-            ))}
-          </ol>
+      {/* ——— ГЛАВНАЯ ИДЕЯ: один путь от карточки до отчёта ——— */}
+      <section className="container-x py-16">
+        <div className="rounded-4xl bg-linen p-8 sm:p-12">
+          <div className="grid gap-10 lg:grid-cols-[1fr_1.5fr] lg:items-center">
+            <div>
+              <p className="eyebrow text-clay-700">Главная идея Pet Care</p>
+              <h2 className="font-display mt-3 text-[40px] leading-[0.98] font-semibold text-pine sm:text-[54px]">Помощь, у которой <span className="italic font-medium text-clay">виден конец</span></h2>
+              <p className="mt-4 max-w-md text-[15.5px] leading-relaxed text-ink-700">Обычно всё обрывается на переводе «куда-то». Здесь у каждого действия есть номер, статус и отчёт: чек с фискальным признаком, фото и история о том, чем всё закончилось.</p>
+              <Link href="/path" className="btn-dark mt-7">Пройти путь на примере Кекса <ArrowRight className="size-4" /></Link>
+            </div>
+            <ol className="grid gap-3 sm:grid-cols-2">
+              {[
+                ["Увидел", "Кекс слепнет, нужна операция", `/donate/${keks?.slug ?? ""}`],
+                ["Проверил", `Паспорт проверки: ${keks?.shelter.name ?? "приют"}`, keks ? `/shelters/${keks.shelter.slug}/check` : "/shelters"],
+                ["Помог", "Перевёл напрямую на счёт приюта", "/donate#donor"],
+                ["Получил отчёт", keks ? `${keks.reports.length} чека сверены модератором, ${money(keks.reports.reduce((x, r) => x + r.amount, 0))}` : "Чеки и фото после сбора", "/track"],
+                ["Узнал финал", "Кекс снова видит и живёт дома", story ? `/stories/${story.slug}` : "/stories"],
+                ["Остался", "Выставки, подарки, волонтёрство рядом", "/volunteer#path"],
+              ].map(([t, d, href], i) => (
+                <li key={t}>
+                  <Link href={href} className="flex h-full gap-4 rounded-3xl bg-paper p-5 transition hover:-translate-y-0.5 hover:shadow-soft">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-pine text-[14px] font-bold text-ivory">{i + 1}</span>
+                    <span><b className="block text-ink">{t}</b><span className="mt-0.5 block text-[13px] leading-snug text-ink-500">{d}</span></span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      {/* ——— НОВЫЕ РАЗДЕЛЫ: истории, выставки, подарки ——— */}
+      <section className="container-x py-12">
+        <SectionHead eyebrow="Тепло и жизнь вокруг приютов" title={<>Истории, выставки и <span className="italic font-medium text-clay">подарки</span></>} text="Не только сборы: живые истории тех, кто уже дома, выставки с рингом для приютских и одежда с игрушками от партнёров, которые приют сам попросил." />
+        <div className="grid gap-5 lg:grid-cols-3">
+          <Link href={story ? `/stories/${story.slug}` : "/stories"} className="card group flex flex-col overflow-hidden transition hover:-translate-y-1 hover:shadow-lift">
+            {story && <StoryArt s={story} after className="aspect-[4/3] w-full" />}
+            <div className="flex flex-1 flex-col p-7">
+              <p className="eyebrow text-clay-700">Трогательные истории</p>
+              <p className="font-display mt-2 text-[28px] leading-[1.05] font-semibold text-pine">{story?.title ?? "Истории тех, кто уже дома"}</p>
+              {story?.lead && <p className="mt-2 line-clamp-2 text-[13.5px] text-ink-500">{story.lead}</p>}
+              <span className="mt-auto inline-flex items-center gap-1 pt-5 text-[14px] font-bold text-pine">Все истории <ArrowRight className="size-4 transition group-hover:translate-x-1" /></span>
+            </div>
+          </Link>
+          <Link href={show ? `/shows/${show.slug}` : "/shows"} className="group flex flex-col rounded-4xl bg-pine p-7 text-ivory transition hover:bg-pine-800">
+            <p className="eyebrow flex items-center gap-2 text-brass-300">Мероприятия · выставка <DemoBadge light /></p>
+            <p className="font-display mt-3 text-[32px] leading-[1.02] font-semibold">{show?.title ?? "Выставки"}</p>
+            <p className="mt-2 text-[14px] text-ivory/75">{show?.tagline}</p>
+            {show?.shelterRing && <p className="mt-5 rounded-2xl bg-ivory/10 p-4 text-[13.5px] leading-relaxed text-ivory/85"><b className="text-ivory">{show.shelterRing.title}.</b> {show.shelterRing.pets.length} животных из приютов на подиуме — проголосуйте, о ком рассказать подробнее.</p>}
+            <span className="mt-auto inline-flex items-center gap-1 pt-6 text-[14px] font-bold text-brass-300">Расписание и запись <ArrowRight className="size-4 transition group-hover:translate-x-1" /></span>
+          </Link>
+          <Link href="/shop" className="card group flex flex-col p-7 transition hover:-translate-y-1 hover:shadow-lift">
+            <p className="eyebrow text-clay-700">Одежда и игрушки партнёров</p>
+            <p className="font-display mt-3 text-[32px] leading-[1.02] font-semibold text-pine">Подарите то, что приют попросил</p>
+            <p className="mt-2 text-[14px] text-ink-500">Комбинезон по меркам конкретной собаки, игрушки для котят на передержке. Партнёр привозит сам, приют присылает фото.</p>
+            <p className="mt-6 font-display text-[48px] leading-none font-semibold text-clay">{wishesOpen}</p>
+            <p className="text-[12.5px] text-ink-500">подарков ждут дарителя</p>
+            <span className="mt-auto inline-flex items-center gap-1 pt-5 text-[14px] font-bold text-pine">Выбрать подарок <ArrowRight className="size-4 transition group-hover:translate-x-1" /></span>
+          </Link>
         </div>
       </section>
 
@@ -307,8 +353,8 @@ export default async function Home() {
           </Link>
           <Link href={nextEvent ? `/events/${nextEvent.slug}` : "/events"} className="card group flex min-h-[220px] flex-col p-7 transition hover:-translate-y-1 hover:shadow-lift">
             <CalendarHeart className="size-7 text-clay" strokeWidth={1.6} />
-            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">{L("Выставки и события")}</p>
-            <p className="mt-2 text-[13.5px] text-ink-500">{nextEvent ? `Ближайшее: ${nextEvent.title}` : "Дни знакомств, выставки, лекции"}</p>
+            <p className="font-display mt-auto text-[30px] leading-none font-semibold text-pine">{L("События и встречи")}</p>
+            <p className="mt-2 text-[13.5px] text-ink-500">{nextEvent ? `Ближайшее: ${nextEvent.title}` : "Дни знакомств, субботники, лекции"}</p>
           </Link>
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-[1.6fr_1fr]">

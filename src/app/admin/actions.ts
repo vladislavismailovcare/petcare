@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { z } from "zod";
 import { DEMO_DENIED, audit, isDemoCode, isDemoUser, logEvent, requireStaff, type CurrentUser } from "@/lib/auth";
 import { decrypt } from "@/lib/crypto";
+import { notify } from "@/lib/notify";
+import { BOOKING_STATUS } from "@/lib/vets";
 import { encrypt } from "@/lib/crypto";
 import { hashPassword } from "@/lib/password";
 import { tempPassword } from "@/lib/validators";
@@ -184,6 +186,7 @@ export async function setBookingStatus(fd: FormData) {
   if (!cur || !may(u, isDemoCode(cur.code))) return;
   const b = await db.booking.update({ where: { id: r.data.id }, data: { status: r.data.status, ...(r.data.reply ? { reply: r.data.reply } : {}) } });
   await audit(u, `Запись ${b.code}: ${r.data.status}`, b.target);
+  if (!isDemoCode(b.code)) await notify(b.userId, { kind: "booking", title: `Запись ${b.code}: ${(BOOKING_STATUS[b.status]?.label ?? b.status).toLowerCase()}`, text: `${BOOKING_STATUS[b.status]?.hint ?? ""}${r.data.reply ? ` Ответ: ${r.data.reply}` : ""}`.trim(), href: `/track?code=${b.code}` });
   revalidatePath("/admin");
 }
 

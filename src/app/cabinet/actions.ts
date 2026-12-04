@@ -3,8 +3,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { DEMO_DENIED, audit, isDemoCode, isDemoUser, requireShelter } from "@/lib/auth";
+import { notify } from "@/lib/notify";
+import { supplierBySlug } from "@/lib/suppliers";
 
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+
+const APP_TITLE: Record<string, string> = { new: "Анкета снова в работе", call: "Приют позвонит вам", meeting: "Приют приглашает на знакомство", approved: "Анкету одобрили", declined: "Анкету не одобрили" };
 
 export async function setApplicationStatus(fd: FormData) {
   const u = await requireShelter(s(fd, "as"));
@@ -15,10 +19,11 @@ export async function setApplicationStatus(fd: FormData) {
   if (demo && !isDemoCode(a.code)) return;
   const status = s(fd, "status");
   if (!["new", "call", "meeting", "approved", "declined"].includes(status)) return;
-  await db.application.update({ where: { id: a.id }, data: { status, note: demo ? a.note : s(fd, "note").slice(0, 300) || a.note } });
+  await db.application.update({ where: { id: a.id }, data: { status, note: demo ? a.note : s(fd, "note").slice(0, 300) || a.note, ...(!a.respondedAt && status !== "new" ? { respondedAt: new Date() } : {}) } });
   if (status === "approved") await db.pet.update({ where: { id: a.petId }, data: { status: "adopted" } });
   if (status === "meeting") await db.pet.update({ where: { id: a.petId }, data: { status: "reserved" } });
   await audit(u, `Анкета ${a.code}: ${status}`, a.pet.name);
+  if (!demo && status !== a.status) await notify(a.userId, { kind: "application", title: `${APP_TITLE[status]}: ${a.pet.name}`, text: `Статус анкеты ${a.code} изменился.${a.note || status === "declined" ? "" : " Держите телефон рядом."}`, href: `/track?code=${a.code}` });
   revalidatePath("/", "layout");
 }
 
@@ -65,6 +70,7 @@ export async function receivePledge(fd: FormData) {
     db.helpRequest.update({ where: { id: p.requestId }, data: { covered } }),
     db.helpUpdate.create({ data: { requestId: p.requestId, kind: "received", text: `Получили ${p.amount} ${p.request.unit} от ${p.name.split(" ")[0]}. Спасибо!` } }),
   ]);
+  if (!isDemoUser(u)) await notify(p.userId, { kind: "pledge", title: "Приют получил вашу помощь", text: `${p.amount} ${p.request.unit} для «${p.request.title}» на месте. Спасибо!`, href: `/help/${p.requestId}` });
   revalidatePath("/", "layout");
 }
 
@@ -90,7 +96,17 @@ export async function addReport(fd: FormData) {
   const label = s(fd, "label").slice(0, 120);
   const receipt = s(fd, "receipt").slice(0, 60);
   if (!label || !receipt || !(amount > 0) || amount > 50_000_000) return;
-  await db.fundReport.create({ data: { fundraiserId: f.id, label, amount, receipt } });
+  // позиции чека: «Корм 15 кг × 2 × 18500» — по строке на позицию
+  const items = s(fd, "items").split(/\r?\n/).map((l) => l.split("×").map((x) => x.trim())).filter((p) => p[0])
+    .map(([name, qty, price]) => ({ name: name.slice(0, 80), qty: Math.max(1, Math.min(999, Number(qty) || 1)), price: Math.max(0, Math.min(50_000_000, Number(String(price ?? "").replace(/\s/g, "")) || 0)) }))
+    .slice(0, 20);
+  const photo = s(fd, "photo");
+  await db.fundReport.create({
+    data: {
+      fundraiserId: f.id, label, amount, receipt, store: s(fd, "store").slice(0, 80) || null, ofd: s(fd, "ofd").slice(0, 40) || null,
+      items: items.length ? JSON.stringify(items) : null, note: s(fd, "note").slice(0, 300) || null, photo: PHOTO.test(photo) && photo.length <= 450_000 ? photo : null, paidAt: new Date(),
+    },
+  });
   await audit(u, "Добавила строку отчёта (ждёт сверки)", f.title);
   revalidatePath("/", "layout");
 }
@@ -217,6 +233,7 @@ export async function confirmDonation(fd: FormData) {
   if (s(fd, "decision") === "reject") {
     await db.donation.update({ where: { id: d.id }, data: { status: "rejected" } });
     await audit(u, `Перевод ${d.code} не найден в выписке`, d.fundraiser.title);
+    await notify(d.userId, { kind: "donation", title: "Перевод не найден в выписке", text: `Приют не нашёл перевод ${d.code} на ${d.amount.toLocaleString("ru-RU")} ₸. Проверьте реквизиты и напишите приюту.`, href: `/track?code=${d.code}` });
   } else {
     const raised = d.fundraiser.raised + d.amount;
     await db.$transaction([
@@ -224,6 +241,40 @@ export async function confirmDonation(fd: FormData) {
       db.fundraiser.update({ where: { id: d.fundraiserId }, data: { raised, donors: { increment: 1 }, status: raised >= d.fundraiser.goal ? "done" : d.fundraiser.status } }),
     ]);
     await audit(u, `Подтвердила перевод ${d.code}`, d.fundraiser.title);
+    await notify(d.userId, { kind: "donation", title: "Приют подтвердил перевод", text: `${d.amount.toLocaleString("ru-RU")} ₸ в сборе «${d.fundraiser.title}». Отчёт с чеками появится по номеру.`, href: `/track?code=${d.code}` });
   }
+  revalidatePath("/", "layout");
+}
+
+/** Приют подтверждает, что поставщик привёз заказ, и прикладывает чек ОФД — его может проверить любой. */
+export async function deliverSupplierPay(fd: FormData) {
+  const u = await requireShelter(s(fd, "as"));
+  const p = await db.supplierPay.findUnique({ where: { id: s(fd, "id") }, include: { request: true } });
+  if (!p || p.request.shelterId !== u.shelterId || !["ordered", "paid"].includes(p.status)) return;
+  const demo = isDemoUser(u);
+  if (demo && !isDemoCode(p.code)) return;
+  const ofd = demo ? p.ofd ?? "ФП 0000000000 · Пример" : s(fd, "ofd").slice(0, 120);
+  if (!ofd) return;
+  const sum = Number(s(fd, "receiptSum")) || p.amount;
+  const covered = Math.min(p.request.needed, p.request.covered + p.qty);
+  const sup = supplierBySlug(p.supplier);
+  await db.$transaction([
+    db.supplierPay.update({ where: { id: p.id }, data: { status: "delivered", ofd, receipt: demo ? p.receipt : s(fd, "receipt").slice(0, 300) || null, receiptSum: sum, deliveredAt: new Date(), paidAt: p.paidAt ?? new Date() } }),
+    db.helpRequest.update({ where: { id: p.requestId }, data: { covered } }),
+    db.helpUpdate.create({ data: { requestId: p.requestId, kind: "received", text: `Получили ${p.qty} ${p.request.unit} от поставщика${sup ? ` «${sup.name.replace(/^.*«|».*$/g, "")}»` : ""}, оплатил(а) ${p.name.split(" ")[0]}. Чек ОФД приложен.` } }),
+  ]);
+  await audit(u, `Получила заказ ${p.code} от поставщика, чек ОФД`, p.request.title);
+  if (!demo) await notify(p.userId, { kind: "supplier", title: "Приют получил заказ", text: `${p.qty} ${p.request.unit} доставлены в приют. Чек ОФД: ${ofd}. Его можно проверить на сайте ОФД.`, href: `/track?code=${p.code}` });
+  revalidatePath("/", "layout");
+}
+
+export async function cancelSupplierPay(fd: FormData) {
+  const u = await requireShelter(s(fd, "as"));
+  const p = await db.supplierPay.findUnique({ where: { id: s(fd, "id") }, include: { request: true } });
+  if (!p || p.request.shelterId !== u.shelterId || p.status !== "ordered") return;
+  if (isDemoUser(u)) return;
+  await db.supplierPay.update({ where: { id: p.id }, data: { status: "cancelled" } });
+  await audit(u, `Отменила заказ ${p.code}`, p.request.title);
+  await notify(p.userId, { kind: "supplier", title: "Заказ отменён", text: `Приют отменил заказ ${p.code}: нужда уже закрыта. Если вы ещё не оплатили, платить не нужно.`, href: `/track?code=${p.code}` });
   revalidatePath("/", "layout");
 }

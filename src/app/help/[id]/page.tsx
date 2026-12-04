@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, CircleDot, MapPin, PackageCheck, CalendarClock } from "lucide-react";
 import { db } from "@/lib/db";
 import { PetArt } from "@/components/cards";
-import { ComplaintForm, PledgeForm } from "@/components/forms";
+import { ComplaintForm, PledgeForm, SupplierPayForm } from "@/components/forms";
+import { VerifyLinks } from "@/components/VerifyLinks";
+import { suppliersFor } from "@/lib/suppliers";
+import { Store } from "lucide-react";
 import { Chip, Icon, Progress, Steps, TrustDots } from "@/components/ui";
 import { CITIES, HELP_CATEGORY, PLEDGE_WAY, REQUEST_STATUS, URGENCY } from "@/lib/catalog";
 import { date, dateTime, daysLeft, num, pct, plural } from "@/lib/format";
@@ -23,6 +26,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const promised = r.pledges.filter((p) => p.status === "promised").reduce((a, p) => a + p.amount, 0);
   const st = REQUEST_STATUS[r.status];
   const dl = daysLeft(r.deadline);
+  const suppliers = suppliersFor(r.category, r.shelter.city, r.unit).map(({ slug, name, kind, bin, unitPrice, pay, delivery, demo }) => ({ slug, name, kind, bin, unitPrice, pay, delivery, demo }));
 
   return (
     <div className="container-x pt-8">
@@ -124,6 +128,14 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               </>
             )}
           </div>
+          {r.status !== "done" && left > 0 && suppliers.length > 0 && (
+            <div className="card mt-4 p-6 sm:p-7">
+              <p className="flex items-center gap-2 font-display text-[26px] leading-tight font-semibold text-pine"><Store className="size-5 text-clay" /> Оплатить напрямую поставщику</p>
+              <p className="mt-1.5 mb-5 text-[13.5px] text-ink-500">Нет времени ехать? Оплатите счёт магазина или ветаптеки — они привезут в приют сами. Деньги не проходят ни через приют, ни через Pet Care, а приют подтвердит получение чеком ОФД.</p>
+              <SupplierPayForm requestId={r.id} unit={r.unit} left={left} suppliers={suppliers} />
+              <VerifyLinks kind="bin" className="mt-4" />
+            </div>
+          )}
           <div className="mt-4 px-2"><ComplaintForm target={`request:${r.id}`} /></div>
         </aside>
       </div>

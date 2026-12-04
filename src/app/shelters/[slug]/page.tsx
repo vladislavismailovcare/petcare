@@ -9,6 +9,8 @@ import { CityMap } from "@/components/Maps";
 import { Chip, DemoBadge, SectionHead, TrustSeal } from "@/components/ui";
 import { CITIES, SHELTER_KIND, TRUST_LEVELS, trustLevel } from "@/lib/catalog";
 import { date, money, num } from "@/lib/format";
+import { hoursText, responseStats } from "@/lib/trust";
+import { VerifyLinks } from "@/components/VerifyLinks";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,7 @@ export default async function ShelterPage({ params }: { params: Promise<{ slug: 
   });
   if (!s || s.status !== "published") notFound();
   const lvl = trustLevel(s);
-  const adopted = await db.pet.count({ where: { shelterId: s.id, status: "adopted" } });
+  const [adopted, resp] = await Promise.all([db.pet.count({ where: { shelterId: s.id, status: "adopted" } }), responseStats(s.id)]);
   const reportedSum = s.fundraisers.reduce((a, f) => a + f.reports.filter((r) => r.checked).reduce((b, r) => b + r.amount, 0), 0);
 
   return (
@@ -102,11 +104,14 @@ export default async function ShelterPage({ params }: { params: Promise<{ slug: 
               })}
             </ul>
             {s.verifiedAt && <p className="mt-4 text-[12px] text-ink-400">Последняя проверка: {date(s.verifiedAt)}</p>}
+            <p className="mt-3 flex items-center gap-2 text-[13px] text-ink-700"><Clock className="size-4 text-pine" /> Отвечает на анкеты: <b>{hoursText(resp.median)}</b></p>
+            <Link href={`/shelters/${s.slug}/check`} className="btn-ghost mt-4 w-full justify-center">Паспорт проверки приюта</Link>
             {s.accountNote && (
               <p className="mt-4 flex gap-2 rounded-2xl bg-brass-50 p-4 text-[12.5px] leading-relaxed text-brass-700 ring-1 ring-brass-100">
                 <Receipt className="size-4 shrink-0" /> <span><b>Куда идут пожертвования:</b> {s.accountNote}{s.bin && <> · БИН {s.bin}</>}</span>
               </p>
             )}
+            {s.bin && <VerifyLinks kind="bin" value={s.bin} className="mt-3" />}
           </div>
           <div className="card p-6">
             <p className="eyebrow text-clay">Посещение и контакты</p>

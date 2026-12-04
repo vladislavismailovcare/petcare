@@ -5,6 +5,7 @@ import { Header, BottomNav } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { Toaster } from "@/components/Toast";
 import { currentUser } from "@/lib/auth";
+import { unreadCount } from "@/lib/notify";
 import { homeFor, isStaff } from "@/lib/roles";
 import { getLang } from "@/lib/lang";
 import { t } from "@/lib/i18n";
@@ -29,7 +30,8 @@ export const viewport: Viewport = { themeColor: "#1f3d33", width: "device-width"
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
   const lang = await getLang();
-  const account = user ? { name: isStaff(user.role) ? t(lang, "Модерация") : user.role === "shelter" ? t(lang, "Кабинет приюта") : user.name.split(" ")[0], href: homeFor(user.role) } : null;
+  const unread = user?.role === "member" ? await unreadCount(user.id).catch(() => 0) : 0;
+  const account = user ? { name: isStaff(user.role) ? t(lang, "Модерация") : user.role === "shelter" ? t(lang, "Кабинет приюта") : user.name.split(" ")[0], href: unread ? "/me#notifications" : homeFor(user.role), unread } : null;
   return (
     <html lang={lang} className={`${manrope.variable} ${cormorant.variable}`}>
       <body className="min-h-dvh font-sans">

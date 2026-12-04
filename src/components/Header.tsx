@@ -4,34 +4,31 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
-import { Menu, X, Search, BookOpen, HandHeart, House, PawPrint, Users, UserRound } from "lucide-react";
-import { Logo } from "./Logo";
+import { Menu, X, Search, BookOpen, ChevronDown, HandHeart, House, PawPrint, Users, UserRound } from "lucide-react";
+import { Mark } from "./Logo";
 import { LANG_COOKIE, t, type Lang } from "@/lib/i18n";
 
 export const NAV = [
   { href: "/pets", label: "Взять домой" },
-  { href: "/shelters", label: "Приюты" },
-  { href: "/vets", label: "Ветклиники" },
-  { href: "/help", label: "Нужна помощь" },
   { href: "/donate", label: "Сборы" },
+  { href: "/help", label: "Нужды приютов" },
   { href: "/volunteer", label: "Волонтёрство" },
-  { href: "/care", label: "Знания" },
+  { href: "/shelters", label: "Приюты" },
 ];
 
-/** Второстепенные разделы: в мобильном меню идут плиткой под основными */
+/** Второстепенные разделы: на компьютере — в меню «Ещё», в мобильном меню — списком под основными. Полный список — в подвале. */
 const MORE = [
-  { href: "/community", label: "Сообщество" },
-  { href: "/street", label: "Бездомные рядом · ОСВВ" },
+  { href: "/path", label: "Как работает помощь" },
+  { href: "/stories", label: "Истории" },
+  { href: "/events", label: "Мероприятия и выставки" },
+  { href: "/shop", label: "Одежда и игрушки партнёров" },
   { href: "/lost", label: "Потерялся / Нашёл" },
-  { href: "/animals", label: "Все животные" },
-  { href: "/events", label: "Выставки и события" },
-  { href: "/ready", label: "Готов ли я к питомцу?" },
-  { href: "/trust", label: "Как мы проверяем" },
+  { href: "/vets", label: "Ветклиники" },
+  { href: "/care", label: "Знания" },
   { href: "/track", label: "Статус по номеру" },
-  { href: "/for-shelters", label: "Для приютов и клиник" },
 ];
 
-export function Header({ account, lang = "ru" }: { account?: { name: string; href: string } | null; lang?: Lang }) {
+export function Header({ account, lang = "ru" }: { account?: { name: string; href: string; unread?: number } | null; lang?: Lang }) {
   const path = usePathname();
   const L = (x: string) => t(lang, x);
   const [open, setOpen] = useState(false);
@@ -66,9 +63,10 @@ export function Header({ account, lang = "ru" }: { account?: { name: string; hre
 
   return (
     <header className={clsx("no-print sticky top-0 z-40 transition-[background-color,box-shadow] duration-500", scrolled ? "bg-ivory/85 shadow-[0_1px_0_rgb(27_27_24/0.06)] backdrop-blur-xl" : "bg-ivory")}>
-      <div className="container-x flex h-[72px] items-center justify-between gap-4">
-        <Link href="/" aria-label="Pet Care — на главную">
-          <Logo />
+      <div className="container-x flex h-[64px] items-center justify-between gap-4">
+        {/* в приложении большой логотип не нужен: знак — только кнопка «на главную», шапка остаётся для разделов */}
+        <Link href="/" aria-label="Pet Care — на главную" className="grid size-11 shrink-0 place-items-center rounded-full transition hover:bg-white">
+          <Mark className="size-8" />
         </Link>
         <nav className="hidden items-center gap-0.5 xl:flex" aria-label="Основная навигация">
           {NAV.map((n) => (
@@ -77,13 +75,14 @@ export function Header({ account, lang = "ru" }: { account?: { name: string; hre
               href={n.href}
               className={clsx(
                 "relative rounded-full px-3 py-2 text-[13.5px] font-semibold whitespace-nowrap transition",
-                active(n.href) ? "text-clay" : "text-ink-700 hover:text-pine",
+                active(n.href) ? "text-clay-700" : "text-ink-700 hover:text-pine",
               )}
             >
               {L(n.label)}
               {active(n.href) && <span className="absolute inset-x-3 -bottom-0.5 h-[2px] rounded-full bg-clay" />}
             </Link>
           ))}
+          <MoreMenu active={MORE.some((m) => active(m.href))} path={path} L={L} />
         </nav>
         <div className="flex items-center gap-2">
           <Link href="/track" className="hidden size-10 place-items-center rounded-full text-ink-700 ring-1 ring-ink/10 transition hover:bg-white sm:grid" title={L("Проверить статус по номеру")}>
@@ -91,7 +90,10 @@ export function Header({ account, lang = "ru" }: { account?: { name: string; hre
           </Link>
           <LangSwitch lang={lang} className="hidden sm:flex" />
           {account ? (
-            <Link href={account.href} className="btn-dark hidden !px-5 !py-2.5 !text-[13.5px] sm:inline-flex"><UserRound className="size-4" /> {account.name}</Link>
+            <Link href={account.href} className="btn-dark relative hidden !px-5 !py-2.5 !text-[13.5px] sm:inline-flex" aria-label={account.unread ? `${account.name}: ${account.unread} новых уведомлений` : undefined}>
+              <UserRound className="size-4" /> {account.name}
+              {!!account.unread && <span className="absolute -top-1.5 -right-1.5 grid min-w-5 place-items-center rounded-full bg-clay px-1.5 text-[11px] leading-5 font-bold text-ivory ring-2 ring-ivory">{account.unread > 9 ? "9+" : account.unread}</span>}
+            </Link>
           ) : (
             <>
               <Link href="/login" className="hidden size-10 place-items-center rounded-full text-ink-700 ring-1 ring-ink/10 transition hover:bg-white sm:grid" title="Войти или зарегистрироваться" aria-label="Войти">
@@ -136,7 +138,7 @@ export function Header({ account, lang = "ru" }: { account?: { name: string; hre
               ))}
             </nav>
             <div className="shrink-0 border-t border-ink/5 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-              <Link href={account ? account.href : "/login"} onClick={() => setOpen(false)} className="btn-dark w-full !py-3"><UserRound className="size-4" /> {account ? account.name : L("Войти или зарегистрироваться")}</Link>
+              <Link href={account ? account.href : "/login"} onClick={() => setOpen(false)} className="btn-dark w-full !py-3"><UserRound className="size-4" /> {account ? account.name : L("Войти или зарегистрироваться")}{!!account?.unread && <span className="rounded-full bg-clay px-2 text-[11px] leading-5 font-bold text-ivory">{account.unread}</span>}</Link>
             </div>
           </div>
         </div>,
@@ -149,9 +151,9 @@ export function Header({ account, lang = "ru" }: { account?: { name: string; hre
 const BOTTOM = [
   { href: "/", label: "Главная", icon: House },
   { href: "/pets", label: "Питомцы", icon: PawPrint },
-  { href: "/help", label: "Помочь", icon: HandHeart },
+  { href: "/donate", label: "Помочь", icon: HandHeart },
   { href: "/volunteer", label: "Волонтёр", icon: Users },
-  { href: "/care", label: "Знания", icon: BookOpen },
+  { href: "/stories", label: "Истории", icon: BookOpen },
 ];
 
 export function BottomNav({ lang = "ru" }: { lang?: Lang }) {
@@ -165,7 +167,7 @@ export function BottomNav({ lang = "ru" }: { lang?: Lang }) {
           return (
             <li key={href}>
               <Link href={href} className={clsx("flex flex-col items-center gap-0.5 rounded-full py-1.5 text-[10.5px] font-semibold transition", on ? "text-brass-300" : "text-ivory/65")}>
-                <I className="size-[19px]" strokeWidth={on ? 2.2 : 1.8} />
+                <I className="size-[19px]" />
                 {t(lang, label)}
               </Link>
             </li>
@@ -190,6 +192,32 @@ function LangSwitch({ lang, className }: { lang: Lang; className?: string }) {
       {([["ru", "РУС"], ["kk", "ҚАЗ"]] as const).map(([k, l]) => (
         <button key={k} type="button" onClick={() => pick(k)} aria-pressed={cur === k} className={clsx("rounded-full px-2.5 py-1.5 text-[11.5px] font-bold transition", cur === k ? "bg-pine text-ivory" : "text-ink-500 hover:text-pine")}>{l}</button>
       ))}
+    </div>
+  );
+}
+
+function MoreMenu({ active, path, L }: { active: boolean; path: string; L: (x: string) => string }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as HTMLElement).closest("[data-more]")) setOpen(false); };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", close);
+    return () => { window.removeEventListener("click", close); window.removeEventListener("keydown", close); };
+  }, [open]);
+  return (
+    <div className="relative" data-more>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={clsx("flex items-center gap-1 rounded-full px-3 py-2 text-[13.5px] font-semibold transition", active || open ? "text-clay-700" : "text-ink-700 hover:text-pine")}>
+        {L("Ещё")} <ChevronDown className={clsx("size-4 transition", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 mt-2 grid w-[520px] grid-cols-2 gap-x-2 rounded-3xl bg-paper p-3 shadow-lift ring-1 ring-ink/[0.06]">
+          {MORE.map((m) => (
+            <Link key={m.href} href={m.href} className={clsx("rounded-2xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-ivory", path === m.href || path.startsWith(m.href + "/") ? "text-clay-700" : "text-ink-700")}>{L(m.label)}</Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

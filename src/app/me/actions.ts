@@ -84,7 +84,7 @@ export async function claimCodes(codes: string[]) {
   const u = await currentUser();
   // номера из браузера человека не привязываем к общему демо-аккаунту: их увидел бы любой гость
   if (!u || isDemoUser(u)) return 0;
-  const list = codes.filter((c) => /^(AD|PL|DN|VL|VT|EV|JB|ST|LF)-[A-Z0-9-]{4,16}$/.test(c)).slice(0, 50);
+  const list = codes.filter((c) => /^(AD|PL|DN|VL|VT|EV|JB|ST|LF|PS)-[A-Z0-9-]{4,16}$/.test(c)).slice(0, 50);
   if (!list.length) return 0;
   const where = { code: { in: list }, userId: null };
   const n = await db.$transaction([
@@ -95,6 +95,7 @@ export async function claimCodes(codes: string[]) {
     db.booking.updateMany({ where, data: { userId: u.id } }),
     db.streetReport.updateMany({ where, data: { userId: u.id } }),
     db.lostPost.updateMany({ where, data: { userId: u.id } }),
+    db.supplierPay.updateMany({ where, data: { userId: u.id } }),
   ]);
   const total = n.reduce((a, r) => a + r.count, 0);
   if (total) {
@@ -102,6 +103,13 @@ export async function claimCodes(codes: string[]) {
     revalidatePath("/me");
   }
   return total;
+}
+
+/* ——— уведомления о статусах ——— */
+export async function markAllRead() {
+  const u = await requireUser("/me");
+  await db.notification.updateMany({ where: { userId: u.id, readAt: null }, data: { readAt: new Date() } });
+  revalidatePath("/", "layout");
 }
 
 /* ——— удаление аккаунта: заявки и помощь остаются у приютов, но без связи с человеком ——— */

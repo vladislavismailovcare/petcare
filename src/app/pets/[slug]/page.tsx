@@ -8,9 +8,11 @@ import { toggleFavorite } from "@/app/me/actions";
 import { db } from "@/lib/db";
 import { PetArt, PetCard, MoreLink } from "@/components/cards";
 import { AdoptionForm } from "@/components/forms";
-import { Chip, DemoBadge, Progress, TrustDots } from "@/components/ui";
+import { Chip, DemoBadge, Progress, StockCredit, TrustDots } from "@/components/ui";
 import { CITIES, ENERGY, PET_STATUS, SHELTER_KIND, SIZE, trustLevel } from "@/lib/catalog";
 import { age, date, money, parseList, pct, petNo, since } from "@/lib/format";
+import { hoursText, responseStats } from "@/lib/trust";
+import { productBySlug } from "@/lib/shop";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +62,21 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
     ["Подходит для первого питомца", pet.firstTimeOk],
   ];
 
+  const days = Math.max(1, Math.round((Date.now() - +pet.arrivedAt) / 86_400_000));
+  const ending = pet.sex === "f" ? "а" : "";
+  const voice = [
+    `Привет! Я ${pet.name}.`,
+    pet.ageMonths < 12 ? `Мне ${age(pet.ageMonths)} — я ещё расту и всему учусь.` : pet.ageMonths >= 96 ? `Мне ${age(pet.ageMonths)}. За мячом я уже не бегаю, зато умею просто быть рядом.` : `Мне ${age(pet.ageMonths)}.`,
+    traits.length ? `Кураторы говорят, что я ${traits.slice(0, 3).join(", ")}.` : "",
+    pet.energy === 1 ? "Больше всего люблю тихие вечера и мягкое место у батареи." : pet.energy === 3 ? `Мне нужен человек, который любит движение: я готов${ending} гулять часами.` : "Люблю прогулки, но полежать рядом тоже люблю.",
+    pet.goodKids ? "С детьми лажу." : "Маленьких детей я пока побаиваюсь.",
+    pet.species === "dog" ? (pet.goodCats ? "Кошек не обижаю." : "Кошек лучше не надо — простите.") : pet.goodDogs ? "Спокойных собак не боюсь." : "",
+    pet.firstTimeOk ? "Если у вас ещё не было питомца — ничего, научимся вместе." : "Со мной лучше тем, у кого уже был опыт.",
+    pet.status === "adopted" ? "А ещё — я уже дома!" : `Я жду свою семью ${days} ${days % 10 === 1 && days % 100 !== 11 ? "день" : [2, 3, 4].includes(days % 10) && ![12, 13, 14].includes(days % 100) ? "дня" : "дней"}.`,
+  ].filter(Boolean).join(" ");
+  const resp = await responseStats(pet.shelterId);
+  const wishes = await db.wish.findMany({ where: { petSlug: pet.slug, status: "open" } });
+
   // i + 1: нулевое фото — главное (photoUrl). Ссылка на data: в новой вкладке браузеры блокируют, поэтому отдаём адресом
   const gallery = parseList(pet.gallery ?? "[]").map((x, i) => (x.startsWith("data:image/") || x.startsWith("https://") ? photoSrc("pet", pet.number, x, i + 1) : null)).filter((x): x is string => !!x).slice(0, 4);
   return (
@@ -72,6 +89,7 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
           <section className="grid gap-8 md:grid-cols-[minmax(0,340px)_1fr]">
             <div className="relative mx-auto w-full max-w-[280px] md:max-w-none">
               <PetArt pet={pet} bandana={pet.status === "available" ? "#c2603a" : "#b08a4a"} className="drop-shadow-[0_30px_40px_rgba(19,39,31,0.18)]" />
+              <StockCredit src={pet.photoUrl} />
               {gallery.length > 0 && (
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   {gallery.map((src, i) => (
@@ -96,7 +114,7 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
               <h1 className="font-display mt-4 text-[64px] leading-[0.9] font-semibold text-pine sm:text-[84px]">{pet.name}</h1>
               <p className="mt-3 text-[15px] text-ink-500">{label} · {age(pet.ageMonths)} · {pet.shelter.name}, {CITIES[pet.shelter.city]}</p>
               <div className="mt-5 flex flex-wrap gap-1.5">{traits.map((t) => <Chip key={t} tone="ink">{t}</Chip>)}</div>
-              {pet.status !== "adopted" && <a href="#apply" className="btn-primary mt-6 w-full lg:hidden">Хочу познакомиться</a>}
+              {pet.status !== "adopted" && <a href="#apply" className="btn-dark mt-6 w-full lg:hidden">Хочу познакомиться</a>}
               <dl className="mt-7 grid border-t border-ink/10">
                 {facts.map(([k, v]) => (
                   <div key={k} className="hairline flex items-baseline justify-between gap-3 py-2.5">
@@ -106,6 +124,13 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
                 ))}
               </dl>
             </div>
+          </section>
+
+          {/* питомец рассказывает о себе */}
+          <section className="mt-14 rounded-4xl bg-linen p-7 sm:p-9">
+            <p className="eyebrow text-clay-700">{pet.name} о себе</p>
+            <p className="font-display mt-3 text-[24px] leading-[1.45] text-ink italic sm:text-[27px]">«{voice}»</p>
+            <p className="mt-4 text-[12.5px] text-ink-500">Записано со слов куратора {pet.curator}: так {pet.name} описал{pet.sex === "f" ? "а" : ""} бы себя, если бы умел{pet.sex === "f" ? "а" : ""} говорить.</p>
           </section>
 
           {/* история */}
@@ -170,7 +195,7 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
           </section>
 
           {/* помочь иначе */}
-          {(pet.requests.length > 0 || pet.fundraisers.length > 0) && (
+          {(pet.requests.length > 0 || pet.fundraisers.length > 0 || wishes.length > 0) && (
             <section className="mt-14 rounded-4xl bg-pine p-7 text-ivory sm:p-9">
               <p className="eyebrow text-brass-300">Не можете взять домой?</p>
               <h2 className="font-display mt-3 text-[36px] leading-tight font-semibold">Помогите {pet.name} иначе</h2>
@@ -182,6 +207,15 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
                     <p className="mt-2 text-[12.5px] text-ivory/60">{money(f.raised)} из {money(f.goal)}</p>
                   </Link>
                 ))}
+                {wishes.map((w) => {
+                  const pr = productBySlug(w.product);
+                  return pr && (
+                    <Link key={w.id} href={`/shop/${pr.slug}#gift`} className="flex items-center justify-between gap-4 rounded-3xl bg-ivory/[0.07] p-5 ring-1 ring-ivory/10 transition hover:bg-ivory/[0.12]">
+                      <span className="text-[14px]"><b>Подарить {pet.name}: {pr.title.toLowerCase()}{w.size && `, ${w.size}`}</b><span className="mt-1 block text-[12.5px] text-ivory/65">«{w.reason}»</span></span>
+                      <span className="shrink-0 font-bold text-brass-300">{money(pr.price * w.qty)}</span>
+                    </Link>
+                  );
+                })}
                 {pet.requests.map((r) => (
                   <Link key={r.id} href={`/help/${r.id}`} className="rounded-3xl bg-ivory/[0.07] p-5 ring-1 ring-ivory/10 transition hover:bg-ivory/[0.12]">
                     <div className="flex justify-between text-[14px]"><b>{r.title}</b><span className="text-brass-300">{r.covered}/{r.needed} {r.unit}</span></div>
@@ -205,17 +239,18 @@ export default async function PetPage({ params }: { params: Promise<{ slug: stri
               <>
                 <p className="font-display text-[32px] leading-tight font-semibold text-pine">Познакомиться с {pet.name}</p>
                 <p className="mt-1.5 mb-6 text-[13.5px] text-ink-500">
-                  {pet.status === "reserved" ? "Сейчас знакомится с семьёй, но анкета попадёт в очередь — так бывает, что знакомство не складывается." : `Куратор ${pet.curator} ответит в течение 2 дней.`}
+                  {pet.status === "reserved" ? "Сейчас знакомится с семьёй, но анкета попадёт в очередь — так бывает, что знакомство не складывается." : `Куратор ${pet.curator} ответит${resp.median !== null ? ` — обычно приют отвечает за ${hoursText(resp.median)}` : " в течение 2 дней"}.`}
                 </p>
                 <AdoptionForm petId={pet.id} petName={pet.name} city={pet.shelter.city} />
               </>
             )}
           </div>
-          <Link href={`/shelters/${pet.shelter.slug}`} className="card mt-4 flex items-center justify-between gap-4 p-5 transition hover:shadow-lift">
+          <Link href={`/shelters/${pet.shelter.slug}/check`} className="card mt-4 flex items-center justify-between gap-4 p-5 transition hover:shadow-lift">
             <div>
               <p className="text-[11px] font-bold tracking-wider text-ink-400 uppercase">{SHELTER_KIND[pet.shelter.kind]}</p>
               <p className="mt-0.5 font-bold text-ink">{pet.shelter.name}</p>
               <TrustDots flags={pet.shelter} className="mt-2" />
+              <p className="mt-2 text-[12.5px] font-semibold text-pine underline underline-offset-4">Паспорт проверки приюта</p>
             </div>
             <ShieldCheck className={`size-8 ${trustLevel(pet.shelter) >= 3 ? "text-brass" : "text-ink-300"}`} />
           </Link>

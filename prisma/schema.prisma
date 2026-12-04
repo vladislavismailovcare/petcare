@@ -38,6 +38,7 @@ model Shelter {
   accountNotePending String? // новые реквизиты от приюта: на сайте появятся после подтверждения модератором
   demo        Boolean @default(false) // демо-пример из стартовых данных, помечается «Пример»
   hue         Int     @default(150)
+  checkLog    String? // JSON: [{ level, date, who, text }] — что именно проверил модератор на каждом уровне
 
   // уровни проверки: 1 документы, 2 выезд модератора, 3 отчёты о расходах, 4 рекомендация сообщества
   checkDocs      Boolean   @default(false)
@@ -112,6 +113,7 @@ model Application {
   message    String?
   status     String   @default("new") // new | call | meeting | approved | declined
   note       String? // ответ приюта, виден заявителю
+  respondedAt DateTime? // когда приют впервые ответил: из этого считается «время ответа приюта»
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
@@ -137,6 +139,7 @@ model HelpRequest {
   createdAt  DateTime     @default(now())
   updates    HelpUpdate[]
   pledges    Pledge[]
+  supplierPays SupplierPay[]
 }
 
 model HelpUpdate {
@@ -210,6 +213,12 @@ model FundReport {
   label        String
   amount       Int
   receipt      String // номер чека / счёта клиники
+  store        String? // кому заплатили: магазин, клиника, поставщик
+  ofd          String? // фискальный признак чека ОФД (проверяется на сайте оператора фискальных данных)
+  items        String? // JSON: [{ name, qty, price }] — позиции чека
+  photo        String? // фото «что произошло после»: корм на складе, животное после операции
+  note         String? // пара слов от приюта
+  paidAt       DateTime?
   checked      Boolean    @default(false) // модератор сверил чек
   createdAt    DateTime   @default(now())
 }
@@ -283,6 +292,8 @@ model User {
   reviews      ClinicReview[]
   street       StreetReport[]
   lost         LostPost[]
+  notifications Notification[]
+  supplierPays SupplierPay[]
 }
 
 model Favorite {
@@ -477,4 +488,112 @@ model LostResponse {
   contactEnc String
   text       String
   createdAt  DateTime @default(now())
+}
+
+/// «Трогательные истории»: путь животного от беды до дома. Пишут приюты, усыновители и волонтёры, публикует модератор.
+model Story {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  kind        String // home | rescue | recovery | reunion | volunteer | letter
+  title       String
+  lead        String
+  body        String // JSON: string[] — абзацы
+  quote       String? // слова человека, крупно
+  petName     String
+  species     String // dog | cat | other
+  coat        String? // JSON для иллюстрированного портрета, если фото нет
+  photo       String? // «было» или главное фото
+  photoAfter  String? // «стало»
+  timeline    String   @default("[]") // JSON: [{ when, text }]
+  shelterSlug String?
+  petSlug     String?
+  fundSlug    String?
+  helpers     Int      @default(0) // сколько людей помогли на этом пути
+  author      String
+  authorRole  String // adopter | shelter | volunteer | donor | finder
+  contactEnc  String?
+  userId      String?
+  hearts      Int      @default(0)
+  featured    Boolean  @default(false)
+  status      String   @default("moderation") // moderation | published | rejected
+  createdAt   DateTime @default(now())
+
+  @@index([status, kind])
+}
+
+/// Голос за участника «Ринга приютских» на выставке. Один голос с устройства за участника.
+model ShowVote {
+  id        String   @id @default(cuid())
+  show      String // slug выставки
+  entry     String // slug питомца
+  voter     String // sha256 от cookie устройства
+  createdAt DateTime @default(now())
+
+  @@unique([show, entry, voter])
+  @@index([show])
+}
+
+/// Подарок приюту через магазин-партнёр: приют просит вещь для конкретного животного,
+/// человек оплачивает её партнёру напрямую, партнёр привозит, приют подтверждает фото.
+model Wish {
+  id          String    @id @default(cuid())
+  shelterSlug String
+  petSlug     String?
+  product     String // slug товара из src/lib/shop.ts
+  size        String?
+  qty         Int       @default(1)
+  reason      String // зачем: «Бублик мёрзнет на прогулке, короткая шерсть»
+  status      String    @default("open") // open | reserved | paid | delivered
+  code        String?   @unique // GF- номер дарителя
+  donorName   String?
+  contactEnc  String?
+  userId      String?
+  photo       String? // фото вещи в приюте
+  thanks      String? // слова приюта
+  reservedAt  DateTime?
+  paidAt      DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status])
+}
+
+/// Оплата напрямую поставщику: даритель платит магазину или ветаптеке по счёту, поставщик везёт в приют,
+/// приют подтверждает получение и прикладывает чек ОФД. Деньги не проходят ни через приют, ни через Pet Care.
+model SupplierPay {
+  id          String      @id @default(cuid())
+  code        String      @unique // PS- номер для отслеживания
+  requestId   String
+  request     HelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  supplier    String // slug поставщика из src/lib/suppliers.ts
+  qty         Int
+  amount      Int // сумма счёта, ₸
+  name        String
+  contactEnc  String
+  userId      String?
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  status      String      @default("ordered") // ordered | paid | delivered | cancelled
+  ofd         String? // фискальный признак чека ОФД
+  receipt     String? // номер чека поставщика
+  receiptSum  Int? // сумма в чеке
+  paidAt      DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime    @default(now())
+
+  @@index([requestId])
+}
+
+/// Уведомление в личном кабинете: статус анкеты, перевода, доставки, записи
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // application | pledge | donation | supplier | booking | wish
+  title     String
+  text      String
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
 }
