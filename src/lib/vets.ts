@@ -81,6 +81,7 @@ export const BOOKING_KIND: Record<string, { label: string; prefix: string }> = {
   vet: { label: "Запись к ветеринару", prefix: "VT" },
   event: { label: "Регистрация на событие", prefix: "EV" },
   job: { label: "Отклик на вакансию", prefix: "JB" },
+  show: { label: "Заявка на выставку", prefix: "SH" },
 };
 
 /* ---------- время ---------- */

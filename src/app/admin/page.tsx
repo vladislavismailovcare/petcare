@@ -10,6 +10,10 @@ import { AdminShelterForm } from "@/components/ShelterForms";
 import { checkReport, closeComplaint, reviewRequisites, setDemoVisible, setFundStatus, toggleFundUrgent, moderateRequest, moderateReview, setBookingStatus, setLostStatus, setStreetStatus, setClinicStatus, setShelterStatus, setUserActive, toggleClinicCheck, toggleShelterCheck, unlockUser } from "./actions";
 import { BOOKING_KIND, BOOKING_STATUS, CLINIC_SPECIES, CLINIC_TRUST, SERVICES, clinicLevel } from "@/lib/vets";
 import { eventBySlug, jobBySlug } from "@/lib/events";
+import { showBySlug } from "@/lib/shows";
+import { moderateStory, setWishStatus } from "@/app/sections/actions";
+import { STORY_KIND } from "@/lib/stories";
+import { WISH_STATUS, productBySlug } from "@/lib/shop";
 import { CreateUser, ResetPassword } from "./UserTools";
 import { CITIES, HELP_CATEGORY, SHELTER_KIND, TRUST_LEVELS, trustLevel } from "@/lib/catalog";
 import { dateTime, money } from "@/lib/format";
@@ -29,6 +33,8 @@ const TABS = [
   ["street", "Улица"],
   ["requests", "Запросы"],
   ["funds", "Отчёты сборов"],
+  ["stories", "Истории"],
+  ["gifts", "Подарки"],
   ["complaints", "Жалобы"],
   ["users", "Пользователи"],
   ["log", "Журнал"],
@@ -37,6 +43,7 @@ const TABS = [
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string; reveal?: string; kind?: string; q?: string; role?: string }> }) {
   const u = await requireStaff();
   const { tab = "shelters", reveal, kind, q, role } = await searchParams;
+  const [storyQueue, giftQueue] = await Promise.all([db.story.count({ where: { status: "moderation" } }), db.wish.count({ where: { status: "reserved" } })]);
   const [pendingShelters, pendingReq, uncheckedReports, newComplaints, locked, clinicQueue, newBookings] = await Promise.all([
     db.shelter.count({ where: { OR: [{ status: "pending" }, { accountNotePending: { not: null } }] } }),
     db.helpRequest.count({ where: { status: "moderation" } }),
@@ -47,7 +54,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     db.booking.count({ where: { status: "new" } }),
   ]);
   const demo = isDemoUser(u);
-  const badge: Record<string, number> = { shelters: pendingShelters, clinics: clinicQueue, bookings: newBookings, requests: pendingReq, funds: uncheckedReports, complaints: newComplaints, users: locked };
+  const badge: Record<string, number> = { shelters: pendingShelters, clinics: clinicQueue, bookings: newBookings, requests: pendingReq, funds: uncheckedReports, complaints: newComplaints, users: locked, stories: storyQueue, gifts: giftQueue };
 
   return (
     <div className="container-x pt-10">
@@ -74,6 +81,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {tab === "requests" && <Requests />}
         {tab === "funds" && <Funds />}
         {tab === "complaints" && <Complaints />}
+        {tab === "stories" && <Stories />}
+        {tab === "gifts" && <Gifts />}
         {demo && (tab === "users" || tab === "log") && <p className="card p-6 text-ink-500">В демо-доступе этот раздел скрыт: здесь e-mail и действия настоящих людей. Его видит модератор с личным входом.</p>}
         {!demo && tab === "users" && <UsersTab me={u} q={q} role={role} />}
         {!demo && tab === "log" && <Log kind={kind} q={q} />}
@@ -235,7 +244,7 @@ async function Bookings({ reveal, user, kind }: { reveal?: string; user: Awaited
   const demo = isDemoUser(user);
   const revealed = reveal ? list.find((b) => b.id === reveal && (!demo || isDemoCode(b.code))) : null;
   if (revealed) await audit(user, "Открыла контакт записи", revealed.code);
-  const title = (b: (typeof list)[number]) => b.kind === "vet" ? clinics[b.target] ?? b.target : b.kind === "event" ? eventBySlug(b.target)?.title ?? b.target : jobBySlug(b.target)?.title ?? b.target;
+  const title = (b: (typeof list)[number]) => b.kind === "vet" ? clinics[b.target] ?? b.target : b.kind === "event" ? eventBySlug(b.target)?.title ?? b.target : b.kind === "show" ? `${showBySlug(b.target)?.title ?? b.target} · ${b.petName ?? ""}, ${b.service ?? ""}` : jobBySlug(b.target)?.title ?? b.target;
   return (
     <div>
       <div className="mb-5 flex flex-wrap gap-1.5">
@@ -577,6 +586,55 @@ async function Street({ reveal, user, kind }: { reveal?: string; user: Awaited<R
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+async function Stories() {
+  const list = await db.story.findMany({ orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: 60 });
+  const order = ["moderation", "published", "rejected"];
+  list.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  return (
+    <div className="grid gap-3">
+      <p className="text-[14px] text-ink-500">Присланные людьми истории ждут проверки: свяжитесь с автором и приютом, уберите фамилии и адреса. «История недели» — одна, первая на странице историй.</p>
+      {list.map((s) => (
+        <div key={s.id} className="card flex flex-wrap items-start justify-between gap-4 p-5">
+          <div className="min-w-0 max-w-2xl">
+            <p className="flex flex-wrap items-center gap-2 font-bold">{s.title} <Chip tone={s.status === "published" ? "pine" : s.status === "moderation" ? "brass" : "ink"}>{s.status === "published" ? "Опубликована" : s.status === "moderation" ? "Ждёт проверки" : "Отклонена"}</Chip>{s.featured && <Chip tone="dark">История недели</Chip>}</p>
+            <p className="mt-1 text-[13px] text-ink-500">{STORY_KIND[s.kind]?.label} · {s.petName} · {s.author} · {dateTime(s.createdAt)}{s.contactEnc && " · есть контакт автора"}</p>
+            <p className="mt-2 line-clamp-2 text-[13.5px] text-ink-700">{s.lead}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {s.status !== "published" && <form action={moderateStory}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="decision" value="published" /><button className="btn-dark !px-4 !py-2 !text-[13px]"><Check className="size-4" /> Опубликовать</button></form>}
+            {s.status === "published" && <form action={moderateStory}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="decision" value="feature" /><button className="btn-ghost !px-4 !py-2 !text-[13px]">{s.featured ? "Снять с недели" : "История недели"}</button></form>}
+            {s.status !== "rejected" && <form action={moderateStory}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="decision" value="rejected" /><button className="btn-ghost !px-4 !py-2 !text-[13px]">Отклонить</button></form>}
+            {s.status === "published" && <Link href={`/stories/${s.slug}`} className="btn-ghost !px-4 !py-2 !text-[13px]">Открыть</Link>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+async function Gifts() {
+  const list = await db.wish.findMany({ orderBy: { createdAt: "desc" }, take: 60 });
+  const order = ["reserved", "paid", "open", "delivered"];
+  list.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  return (
+    <div className="grid gap-3">
+      <p className="text-[14px] text-ink-500">Партнёр сообщает об оплате — отметьте «Оплачено». Если даритель не оплатил за 48 часов, верните подарок в «Ждёт дарителя».</p>
+      {list.map((w) => (
+        <div key={w.id} className="card flex flex-wrap items-center justify-between gap-4 p-5">
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2 font-bold">{productBySlug(w.product)?.title ?? w.product}{w.size && ` · ${w.size}`} <Chip tone={w.status === "delivered" ? "pine" : w.status === "open" ? "ink" : "clay"}>{WISH_STATUS[w.status]?.label}</Chip></p>
+            <p className="mt-1 text-[13px] text-ink-500">{w.shelterSlug}{w.petSlug && ` · ${w.petSlug}`} · {w.code ?? "без дарителя"}{w.donorName && ` · ${w.donorName}`}</p>
+          </div>
+          <div className="flex gap-2">
+            {w.status === "reserved" && <form action={setWishStatus}><input type="hidden" name="id" value={w.id} /><input type="hidden" name="status" value="paid" /><button className="btn-dark !px-4 !py-2 !text-[13px]">Оплачено</button></form>}
+            {["reserved", "paid"].includes(w.status) && <form action={setWishStatus}><input type="hidden" name="id" value={w.id} /><input type="hidden" name="status" value="open" /><button className="btn-ghost !px-4 !py-2 !text-[13px]">Снять бронь</button></form>}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

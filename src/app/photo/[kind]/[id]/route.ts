@@ -24,6 +24,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     const r = await db.streetReport.findUnique({ where: { id }, select: { photo: true, status: true } });
     if (!r || ["new", "rejected"].includes(r.status)) return notFound();
     src = r.photo;
+  } else if (kind === "story") {
+    // i=0 — главное фото, i=1 — «стало»
+    const st = await db.story.findUnique({ where: { slug: id }, select: { photo: true, photoAfter: true, status: true } });
+    if (!st || st.status !== "published") return notFound();
+    src = i === 1 ? st.photoAfter : st.photo;
+  } else if (kind === "wish") {
+    const w = await db.wish.findUnique({ where: { id }, select: { photo: true, status: true } });
+    if (!w || w.status !== "delivered") return notFound();
+    src = w.photo;
+  } else if (kind === "report") {
+    // фото к строке отчёта видно, когда модератор сверил чек
+    const r = await db.fundReport.findUnique({ where: { id }, select: { photo: true, checked: true } });
+    if (!r || !r.checked) return notFound();
+    src = r.photo;
   }
   const m = src?.match(DATA);
   if (!m) return notFound();

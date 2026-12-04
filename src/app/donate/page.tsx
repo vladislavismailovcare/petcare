@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Building2, FileCheck2, Receipt, ShieldCheck } from "lucide-react";
 import { db } from "@/lib/db";
 import { FundCard, UrgentFund } from "@/components/cards";
@@ -38,6 +39,25 @@ export default async function DonatePage({ searchParams }: { searchParams: Promi
         <div className="mb-8"><FilterGroup label="Сборы" name="status" options={[["reported", "Завершённые с отчётом"]]} params={p} base="/donate" /></div>
         {urgent.length > 0 && <div className="mb-6 grid gap-5">{urgent.map((f) => <UrgentFund key={f.id} f={f} shelter={f.shelter} />)}</div>}
         <div className="grid gap-5 lg:grid-cols-2">{rest.map((f) => <FundCard key={f.id} f={f} shelter={f.shelter} pet={f.pet} />)}</div>
+      </section>
+      <section id="donor" className="container-x mt-24 scroll-mt-24">
+        <SectionHead eyebrow="Сценарий благотворителя" title="Что происходит с вашими деньгами — по шагам" text="Пройдите весь путь на реальном примере: сбор на операцию Кексу, три чека и фото после." href="/path" cta="Открыть путь помощи" />
+        <ol className="grid gap-4 md:grid-cols-5">
+          {[
+            ["Выбрали сбор", "Видите смету, срок и паспорт проверки приюта."],
+            ["Перевели напрямую", "На счёт приюта, сверенный с госреестром. Pet Care деньги не трогает."],
+            ["Приют подтвердил", "Перевод отмечен в сборе, вы получаете код DN- для отслеживания."],
+            ["Пришёл отчёт", "Чеки с фискальным признаком ОФД и фото — модератор сверяет суммы."],
+            ["Узнали финал", "История питомца: операция, восстановление, новый дом."],
+          ].map(([t, d], i) => (
+            <li key={i} className="card p-5">
+              <span className="grid size-9 place-items-center rounded-full bg-clay text-[14px] font-bold text-paper">{i + 1}</span>
+              <p className="mt-4 font-bold">{t}</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-ink-500">{d}</p>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 text-[13.5px] text-ink-500">Уже переводили? Введите код в <Link href="/track" className="font-semibold text-pine underline underline-offset-2">«Проверить статус»</Link> — там появится чек, когда приют загрузит отчёт.</p>
       </section>
       <section className="container-x mt-24">
         <SectionHead eyebrow="Правила прозрачности" title="Почему этим сборам можно верить" />

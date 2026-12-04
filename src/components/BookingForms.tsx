@@ -120,7 +120,7 @@ export function VetBookingForm({
         <span className="text-[13px] text-ink-500">{slot ? `${d?.label}, ${slot}` : "Выберите время"}</span>
         <span className="text-[15px] font-bold text-pine">от {final.toLocaleString("ru-RU")} ₸{fromShelter && shelterOff > 0 && <s className="ml-1.5 text-[12px] font-normal text-ink-400">{price.toLocaleString("ru-RU")}</s>}</span>
       </div>
-      <Submit pending={pending}>Записаться</Submit>
+      <Submit pending={pending} tone="dark">Записаться</Submit>
       <p className="text-center text-[12px] text-ink-400">Оплата в клинике после приёма. Окончательную цену врач назовёт до процедуры.</p>
     </form>
   );
@@ -221,7 +221,7 @@ export function EventForm({ event, left, canParticipate, price }: { event: strin
       </div>
       <Consent text="Согласен(на) на обработку персональных данных. Контакт увидит только организатор." />
       <FormError state={state} />
-      <Submit pending={pending}>Зарегистрироваться</Submit>
+      <Submit pending={pending} tone="dark">Зарегистрироваться</Submit>
     </form>
   );
 }
@@ -314,7 +314,7 @@ export function ClinicForm() {
       <div><label className="label" htmlFor="c-phone">Телефон для связи с модератором</label><input id="c-phone" name="phone" className="field" required inputMode="tel" /></div>
       <Consent text="Согласен(на) на обработку данных и проверку лицензии модератором Pet Care." />
       <FormError state={state} />
-      <Submit pending={pending}>Отправить на проверку</Submit>
+      <Submit pending={pending} tone="dark">Отправить на проверку</Submit>
     </form>
   );
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, CalendarDays, Check, Clock, MapPin, Ticket, Users } from "lucide-react";
 import { db } from "@/lib/db";
 import { EVENT_KIND, eventBySlug } from "@/lib/events";
@@ -19,6 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function EventPage({ params }: { params: Promise<{ slug: string }> }) {
   const e = eventBySlug((await params).slug);
   if (!e) notFound();
+  if (e.kind === "show") redirect(e.slug === "cat-show-almaty" ? "/shows/zimniy-murlyka" : e.slug === "dog-show-astana" ? "/shows/akbozat-cac" : "/shows");
   const booked = (await db.booking.aggregate({ where: { kind: "event", target: e.slug, status: { not: "cancelled" } }, _sum: { people: true } }))._sum.people ?? 0;
   const taken = e.taken + booked;
   const left = Math.max(0, e.capacity - taken);

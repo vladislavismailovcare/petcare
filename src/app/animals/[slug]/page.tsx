@@ -113,7 +113,7 @@ export default async function SpeciesPage({ params }: { params: Promise<{ slug: 
           <div className="rounded-4xl bg-pine p-6 text-ivory">
             <p className="eyebrow text-brass-300">Где взять</p>
             <p className="mt-3 text-[15px] leading-relaxed text-ivory/85">{s.start}</p>
-            <Link href={adopt ? `/pets?species=${s.icon}` : "/vets?species=" + s.clinic} className="btn-primary mt-5 w-full">{adopt ? "Смотреть, кто ищет дом" : "Спросить в клинике"}</Link>
+            <Link href={adopt ? `/pets?species=${s.icon}` : "/vets?species=" + s.clinic} className="btn-dark mt-5 w-full">{adopt ? "Смотреть, кто ищет дом" : "Спросить в клинике"}</Link>
             {adopt && <Link href="/ready" className="mt-3 block text-center text-[13px] font-bold text-brass-300 underline-offset-4 hover:underline">Готов ли я? Пройти симулятор</Link>}
           </div>
           <div className="card p-6">

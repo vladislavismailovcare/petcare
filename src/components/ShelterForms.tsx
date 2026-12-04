@@ -100,7 +100,7 @@ export function PetForm({ as }: { as?: string }) {
       </fieldset>
       <Result state={state} />
       <div className="flex gap-2">
-        <button disabled={pending} className="btn-primary flex-1">{pending ? "Публикую…" : "Опубликовать"}</button>
+        <button disabled={pending} className="btn-dark flex-1">{pending ? "Публикую…" : "Опубликовать"}</button>
         {state?.ok && <button type="button" onClick={() => setKey((k) => k + 1)} className="btn-ghost">Ещё одно</button>}
       </div>
     </form>
@@ -139,7 +139,7 @@ export function FundForm({ as, pets, hasRequisites }: { as?: string; pets: { id:
         </label>
       </div>
       <Result state={state} />
-      <button disabled={pending || !hasRequisites} className="btn-primary disabled:opacity-50">{pending ? "Отправляю…" : "Отправить на проверку"}</button>
+      <button disabled={pending || !hasRequisites} className="btn-dark disabled:opacity-50">{pending ? "Отправляю…" : "Отправить на проверку"}</button>
     </form>
   );
 }
@@ -153,10 +153,10 @@ export function AdminShelterForm() {
     return (
       <div className="card flex flex-wrap items-center justify-between gap-4 p-6 ring-2 ring-pine/30">
         <p className="text-[14px]"><b>{state.message}</b> опубликован. Теперь добавьте животных с фото и реквизиты.</p>
-        <Link href={`/cabinet?as=${state.code}`} className="btn-primary">Открыть кабинет приюта</Link>
+        <Link href={`/cabinet?as=${state.code}`} className="btn-dark">Открыть кабинет приюта</Link>
       </div>
     );
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="btn-primary w-fit">+ Добавить настоящий приют</button>;
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="btn-dark w-fit">+ Добавить настоящий приют</button>;
   return (
     <form
       onSubmit={async (e) => {
@@ -187,7 +187,7 @@ export function AdminShelterForm() {
       <textarea name="accountNote" rows={2} className="field resize-none" placeholder="Реквизиты для пожертвований (можно позже): Kaspi Gold +7… (Имя Ф.)" />
       <label className="flex items-start gap-2 text-[13px] text-ink-700"><input type="checkbox" name="consent" className="mt-0.5 size-4 accent-pine" /> Приют письменно согласился на публикацию своих данных и фото животных на Pet Care</label>
       {state?.error && <p className="rounded-2xl bg-clay/10 px-4 py-3 text-[13px] font-semibold text-clay">{state.error}</p>}
-      <div className="flex gap-2"><button disabled={pending} className="btn-primary">{pending ? "Сохраняю…" : "Опубликовать приют"}</button><button type="button" onClick={() => setOpen(false)} className="btn-ghost">Отмена</button></div>
+      <div className="flex gap-2"><button disabled={pending} className="btn-dark">{pending ? "Сохраняю…" : "Опубликовать приют"}</button><button type="button" onClick={() => setOpen(false)} className="btn-ghost">Отмена</button></div>
     </form>
   );
 }

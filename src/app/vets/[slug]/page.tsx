@@ -71,7 +71,7 @@ export default async function ClinicPage({ params, searchParams }: { params: Pro
               <p className="mt-4 flex items-start gap-1.5 text-[15px] text-ink-700"><MapPin className="mt-0.5 size-4 shrink-0" /> <span>{CITIES[c.city]}, {c.address}{c.district && <span className="text-ink-500"> · {c.district}</span>}{c.landmark && <span className="block text-[13px] text-ink-500">{c.landmark}</span>}</span></p>
               <p className="mt-5 max-w-2xl text-[16px] leading-relaxed text-ink-700">{c.about}</p>
               <div className="mt-6 flex flex-wrap gap-2">
-                <a href="#book" className="btn-primary"><Stethoscope className="size-4" /> Записаться онлайн</a>
+                <a href="#book" className="btn-dark"><Stethoscope className="size-4" /> Записаться онлайн</a>
                 <a href={`tel:${c.phone.replace(/\s/g, "")}`} className="btn-dark"><Phone className="size-4" /> Позвонить</a>
                 {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer" className="btn-ghost bg-paper/70"><MessageCircle className="size-4" /> WhatsApp</a>}
               </div>

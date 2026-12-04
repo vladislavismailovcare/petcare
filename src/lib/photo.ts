@@ -3,7 +3,7 @@
  * питомцев весила бы десятки мегабайт (каждое фото попадает в страницу дважды — в HTML и в данные React).
  * Поэтому на страницах фото отдаются отдельной ссылкой /photo/<вид>/<id>, а браузер кеширует их.
  */
-export type PhotoKind = "pet" | "fund" | "street";
+export type PhotoKind = "pet" | "fund" | "street" | "story" | "wish" | "report";
 
 /** Короткая «версия» фото для адреса: при замене фото адрес меняется и кеш не мешает. */
 function version(data: string) {

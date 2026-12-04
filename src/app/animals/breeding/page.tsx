@@ -38,7 +38,7 @@ export default function BreedingPage() {
           <ul className="mt-4 grid gap-2.5 text-[14.5px] text-ivory/85">
             {["Стерилизация защищает от пиометры и рака молочных желёз у самок", "Кастрация снижает метки, побеги и драки у самцов", "Клиники-партнёры дают скидку животным из приютов", "Для кураторов уличных кошек — программы бесплатной стерилизации"].map((x) => <li key={x} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-brass-300" /> {x}</li>)}
           </ul>
-          <Link href="/vets?need=sterCat" className="btn-primary mt-6">Клиники для стерилизации</Link>
+          <Link href="/vets?need=sterCat" className="btn-dark mt-6">Клиники для стерилизации</Link>
         </div>
       </section>
 

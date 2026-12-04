@@ -148,7 +148,7 @@ export default async function VetsPage({ searchParams }: { searchParams: Promise
                         <p className="mt-4 rounded-2xl bg-brass-50 px-4 py-2.5 text-[12.5px] font-semibold text-brass-700 ring-1 ring-brass-100">−{c.shelterOff}% для животных из приютов</p>
                       )}
                       <div className="relative z-10 mt-4 flex flex-wrap gap-2">
-                        <Link href={`/vets/${c.slug}#book`} className="btn-primary !px-5 !py-2.5 !text-[14px]"><Stethoscope className="size-4" /> Записаться</Link>
+                        <Link href={`/vets/${c.slug}#book`} className="btn-dark !px-5 !py-2.5 !text-[14px]"><Stethoscope className="size-4" /> Записаться</Link>
                         <a href={`tel:${c.phone.replace(/\s/g, "")}`} className="btn-ghost !px-5 !py-2.5 !text-[14px]"><Phone className="size-4" /> {c.phone}</a>
                       </div>
                     </article>
